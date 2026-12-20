@@ -1298,7 +1298,7 @@ function topbar(){
   return
  }
  if(phase==='home'){
-  header.innerHTML='<button data-do="tempo" id="tempo">'+bpm+' BPM</button>'
+  header.innerHTML=''
   return
  }
  header.innerHTML='<span style="font-size:4.4cqw">'+(currentLevel===FREE?'':score+'勝中'+(currentLevel===ENDLESS?'　'+Math.round(60000/beat)+' BPM':''))+'</span>'+btn('pause','一時停止')
@@ -1495,7 +1495,7 @@ case 'safe':
  rhythm('finish',next('first'));break
 case 'matched':
  scene('ほい!!',hand(3,true,target),'',look)
- reason='指した方向に相手が向いた'
+ reason='相手が向いた方向を指せた'
  long('win');break
 case 'slap':
  finalLook=-1;lateInput=false
