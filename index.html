@@ -143,11 +143,17 @@ body:is([data-rps="win"],[data-rps="lose"])::after{content:"";position:fixed;ins
 header .duelPoints{font-size:4.4cqw;letter-spacing:0}
 header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;padding:1.6cqw 3cqw}
 header small{font-size:3.5cqw}
+.preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
+.pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
 .incoming.demo{background:white;z-index:9}
 .incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
-.incoming .shoulder{animation:reach var(--duration) both}
-@keyframes reach{0%,100%{opacity:0}14%,75%{opacity:1}}
+.demoStage{position:absolute;inset:10% 0 0;overflow:hidden}
+.incoming .demoStage .face svg{top:0;width:100%}
+#box:has(>.incoming:not(.demo)) #stage .face::before,.demoStage .face::before{
+ content:"";position:absolute;left:-100%;top:0;width:200%;height:220%;pointer-events:none;z-index:-1;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1000 0 2000 2200'%3E%3Cpath d='M147 741 Q-115 760 -325 1280 L-670 2020 L-405 2130 Q-80 1280 87 1070' fill='white' stroke='%23181818' stroke-width='15' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/contain
+}
 .incoming .sweep{aspect-ratio:1000/1040;transform-origin:center;animation:rush var(--duration) linear both}
 @keyframes rush{
  0%{left:var(--x0);top:var(--y0);transform:translateY(-50%) rotate(var(--tilt)) scale(.72);opacity:.45}
@@ -502,7 +508,7 @@ function showHit(dir,received){
 }
 function incomingSlap(dir,demo){
  box.querySelectorAll('.incoming').forEach(h=>h.remove())
- const [x,y,angle,side]=[[0,1,60,'back'],[-1,0,-15,'palm'],[0,-1,60,'palm'],[1,0,15,'back']][dir]
+ const [x,y,angle,side]=[[0,1,68,'back'],[-1,0,-15,'palm'],[0,-1,68,'palm'],[1,0,15,'back']][dir]
  // Start beneath the PNG's open wrist, with the same stroke width as the outline.
  // Mirror the outgoing wrist bend, cancelling the palm rotation for the arm.
  const wrist=side==='palm'?430:420
@@ -516,15 +522,13 @@ function incomingSlap(dir,demo){
  const styles=['--duration:'+duration+'ms','--mid:'+mid,'--tilt:'+angle+'deg','--end:'+(y?angle:0)+'deg',
   '--x0:'+(50+x*53)+'%','--x1:'+(50-x*50)+'%','--x2:'+(50-x*99)+'%',
   '--y0:'+(y>0?'107%':y<0?'-6%':mid),'--y1:'+(y>0?'0%':y<0?'100%':mid),'--y2:'+(y>0?'-40%':y<0?'140%':mid)]
- // The upper arm begins at the lower left edge of the face, behind the swinging forearm.
- const shoulder=svg('0 0 1000 1000',path('M147 741 Q-115 760 -325 1280 L-670 2020 L-405 2130 Q-80 1280 87 1070','white',K,15),'class="shoulder"')
- const preview=demo?svg('-110 -110 220 220',head()):''
- box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" style="'+styles.join(';')+'">'+preview+shoulder+art+'</div>')
+ const preview=demo?'<div class="demoStage"><div class="face">'+svg('-110 -110 220 220',head())+'</div></div>':''
+ box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" style="'+styles.join(';')+'">'+preview+art+'</div>')
  const palm=box.querySelector('.incoming')
  setTimeout(()=>palm?.remove(),duration+40)
- if(demo)return
- stage.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
- navigator.vibrate?.(60)
+ const shakeTarget=demo?palm.querySelector(".demoStage"):stage
+ shakeTarget.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
+ if(!demo)navigator.vibrate?.(60)
 }
 function netSwipe(r,dir){
  if(!r||['wait','start','result'].includes(r.step))return
@@ -795,13 +799,20 @@ function setVolume(key,n){
  if(buses[key])buses[key].gain.setTargetAtTime(levels[key]/100,ac.currentTime,.012)
  try{localStorage.hoiMix=JSON.stringify(levels)}catch{}
 }
+// Keep one voice per note. Add upper partials without changing the gain controls.
+let bassWave,leadWave
 function musicBeats(count,t){
  if(!master||!music||muted||!ac.createOscillator)return
  const unit=beat/1000
  function note(key,time,length,volume,type){
   if(!key)return
   const o=ac.createOscillator(),g=ac.createGain()
-  o.type=type;o.frequency.value=440*2**((key-69)/12)
+  if(ac.createPeriodicWave&&o.setPeriodicWave){
+   bassWave??=ac.createPeriodicWave(new Float32Array(7),new Float32Array([0,.95,.24,-.16,.19,.08,.06]),{disableNormalization:true})
+   leadWave??=ac.createPeriodicWave(new Float32Array(3),new Float32Array([0,.98,.18]),{disableNormalization:true})
+   o.setPeriodicWave(type==='triangle'?bassWave:leadWave)
+  }else o.type=type
+  o.frequency.value=440*2**((key-69)/12)
   g.gain.setValueAtTime(.0001,time)
   g.gain.exponentialRampToValueAtTime(volume,time+.012)
   g.gain.exponentialRampToValueAtTime(.0001,time+length)
