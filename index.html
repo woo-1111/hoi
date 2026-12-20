@@ -145,6 +145,19 @@ header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;pa
 header small{font-size:3.5cqw}
 .preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
 .pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
+/* The player turns; only the opponent moves in the opposite direction. */
+#stage[data-gaze="0"]{--gy:3cqh}
+#stage[data-gaze="1"]{--gx:-5cqw}
+#stage[data-gaze="2"]{--gy:-3cqh}
+#stage[data-gaze="3"]{--gx:5cqw}
+#box:has(>.incoming:not(.demo)) #stage :is(h2:not(.impact),.verdict,.hand:not(.me)){visibility:hidden}
+#box:has(>.incoming:not(.demo)) #stage,.incoming.demo{--gx:var(--hitX,0px);--gy:var(--hitY,0px)}
+#box:has(>.incoming[data-hit="0"]){--hitY:3cqh}
+#box:has(>.incoming[data-hit="1"]){--hitX:-5cqw}
+#box:has(>.incoming[data-hit="2"]){--hitY:-3cqh}
+#box:has(>.incoming[data-hit="3"]){--hitX:5cqw}
+#stage .face,#stage h2.impact,.demoStage .face{translate:calc(-50% + var(--gx,0px)) var(--gy,0px)}
+#stage .hand:not(.me){translate:var(--gx,0px) var(--gy,0px)}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
 .incoming.demo{background:white;z-index:9}
 .incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
@@ -468,7 +481,7 @@ function ask(r,step,tie=false){
  if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys())
  if(step==='hoi'){
   r.gotHit=false;const {aim,look,attack}=r
-  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
+  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1,attack?-1:look)
  }
  replayEarly(r)
  rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>sealInput(r))
@@ -504,6 +517,7 @@ function showHit(dir,received){
   return
  }
  if(!face.innerHTML.includes('impactImage')&&!face.innerHTML.includes('#art-surprised')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
+ if(room.step==='hoi'&&!room.attack&&!room.preview)stage.dataset.gaze=dir
  incomingSlap(dir,false)
 }
 function incomingSlap(dir,demo){
@@ -513,7 +527,7 @@ function incomingSlap(dir,demo){
  // Mirror the outgoing wrist bend, cancelling the palm rotation for the arm.
  const wrist=side==='palm'?430:420
  const vertical=group('translate('+wrist+' 916) rotate(-60)',path(dir===0?
-  'M-85 -145 Q-415 -70 -330 1160 L-230 4700 H410 L120 1160 Q-35 65 85 145':
+  'M-85 -145 Q-770 235 -745 1580 L-835 4700 H-185 L-295 1580 Q-325 485 85 145':
   'M-85 -145 Q-830 250 -790 1660 L-880 4700 H-230 L-340 1660 Q-375 490 85 145','white','#000',43))
  const arm=y?vertical:path(side==='palm'?'M264 901 Q300 955 298 1040 L160 4700 H690 L552 1040 Q550 955 595 901':'M257 901 Q300 958 298 1040 L160 4700 H690 L552 1040 Q550 958 584 901','white','#000',43)
  const art=svg('0 0 1000 1040',arm+sprite(side),'class="sweep"')
@@ -523,12 +537,12 @@ function incomingSlap(dir,demo){
   '--x0:'+(50+x*53)+'%','--x1:'+(50-x*50)+'%','--x2:'+(50-x*99)+'%',
   '--y0:'+(y>0?'107%':y<0?'-6%':mid),'--y1:'+(y>0?'0%':y<0?'100%':mid),'--y2:'+(y>0?'-40%':y<0?'140%':mid)]
  const preview=demo?'<div class="demoStage"><div class="face">'+svg('-110 -110 220 220',head())+'</div></div>':''
- box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" style="'+styles.join(';')+'">'+preview+art+'</div>')
+ box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" data-hit="'+dir+'" style="'+styles.join(';')+'">'+preview+art+'</div>')
  const palm=box.querySelector('.incoming')
- setTimeout(()=>palm?.remove(),duration+40)
- const shakeTarget=demo?palm.querySelector(".demoStage"):stage
- shakeTarget.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
- if(!demo)navigator.vibrate?.(60)
+ const finish=()=>palm?.remove()
+ palm?.addEventListener?.('animationend',e=>{if(e.animationName==='rush')finish()})
+ setTimeout(finish,duration+80)
+
 }
 function netSwipe(r,dir){
  if(!r||['wait','start','result'].includes(r.step))return
@@ -546,7 +560,7 @@ function timeoutReveal(r,a,b,s){
   scene(r.tie?'しょ!!':'ぽい!!',(b<0?'':hand(b,false,0,true))+(a<0?'':hand(a,true,0,true)))
  }else{
   const aim=r.attack?a:b,look=r.attack?b:a
-  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1)
+  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1,r.attack?-1:look)
  }
  rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,s==='rps'?'noHand':'noDirection'))
 }
@@ -1134,7 +1148,8 @@ function impactTitle(dir){
  title.className='impact impact-'+dir
  title.textContent='ビシッ!!'
 }
-function scene(title,body='',m='',d=-1){
+function scene(title,body='',m='',d=-1,gaze=-1){
+stage.dataset.gaze=gaze
 // The looking and impact frames share the same face and gauge coordinates.
 const aim=m==='hit'||(title==='ほい!!'&&d>=0)
 
@@ -1277,7 +1292,7 @@ if(attack){
 return go(target===look?'matched':'slap')
 }else{
 look=(target+offset)%4
-scene('ほい!!',hand(3,false,look)+keys(false,target))
+scene('ほい!!',hand(3,false,look)+keys(false,target),'',-1,target)
 reason='相手の指と同じ方向を向いた';long(target===look?'loss':'safe')}
 break
 case 'safe':
