@@ -41,6 +41,9 @@ h2.impact-0{font-size:min(7.2cqw,4.2cqh);transform:translate(-50%,36%) rotate(19
 .pad{position:absolute;left:2%;width:96%;top:52%;height:46%;z-index:3}
 .key{position:absolute;translate:-50% -50%;width:min(29cqw,17.2cqh);aspect-ratio:1;border-radius:2cqw;font-size:min(4.3cqw,2.6cqh)}
 .key:active{translate:-50% -47%}.key svg{width:74%}.key.rps{padding-bottom:2%;line-height:1.05}
+.key:not(.rps){overflow:hidden}
+.key .pointIcon{width:100%;overflow:hidden}
+.key .faceIcon{width:92%}
 .key.chosen{background:var(--y);scale:1.04;border-width:3px}
 .bar{position:absolute;left:12%;width:76%;height:2.3cqh;top:55%;border:3px solid;border-radius:20px;overflow:hidden;background:white}
 .bar div{background:var(--r);height:100%;transform-origin:left}
@@ -470,7 +473,7 @@ function replayEarly(r){
 function ask(r,step,tie=false){
  beginInput(r,step);r.tie=tie
  if(step==='rps')scene(tie?'あいこで':'じゃんけん',hand(0)+hand(0,true)+bar()+keys(true))
- if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys())
+ if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys(false,-1,r.attack?'point':'face'))
  if(step==='hoi'){
   r.gotHit=false;const {aim,look,attack}=r
   scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
@@ -505,7 +508,7 @@ function showCorrection(r,dir){
  if(!pad)return
  const corrected=dir===r.aim
  stage.dataset.holdArm=corrected
- pad.outerHTML=keys(false,corrected?dir:r.look)
+ pad.outerHTML=keys(false,corrected?dir:r.look,corrected?'hit':'face')
 }
 function showHit(dir,received){
  sound(false,true)
@@ -1146,8 +1149,16 @@ function hand(i,me=false,a=0,big=false){
  const height=me&&!point?1700:1300
  return '<div class="'+cl+'" style="'+style+'">'+svg(point&&!me?'0 0 1700 1500':'0 0 1000 '+height,sprite(key))+'</div>'
 }
-function keys(rps=false,only=-1){
-return '<div class="pad">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button data-key="${i}" class="key ${rps?'rps':''} ${only===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:svg('0 0 100 100',group('rotate('+90*i+' 50 50)',path('M50 12L86 50H63V88H37V50H14Z',K)))}</button>`).join('')+'</div>'}
+function directionIcon(kind,i){
+ if(kind==='point'){
+  // Crop the sleeve at the wrist and reuse the in-game left hand for down.
+  const finger=sprite(['up','right','left','left'][i])
+  return svg('-75 -75 1150 1150',i===2?group('rotate(-90 500 500)',finger):finger,'class="pointIcon"')
+ }
+ return svg('-110 -110 220 220',head(kind==='hit'?'hit':'',i),'class="faceIcon"')
+}
+function keys(rps=false,only=-1,kind='face'){
+return '<div class="pad">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button data-key="${i}" class="key ${rps?'rps':''} ${only===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:directionIcon(kind,i)}</button>`).join('')+'</div>'}
 const bar=(large=false,p=1)=>'<div class="'+(large?'bar':'strip')+'"><div style="'+(p===1?'animation:drain '+beat*2+'ms linear forwards':'transform:scaleX('+p+')')+'"></div></div>'
 // Give the moving hand its own full drawing area without changing the face or hit target.
 function impactImage(dir){
@@ -1291,7 +1302,7 @@ scene(handCall,hand(cpu,false,0,true)+hand(pick,true,0,true)+(cpu===pick?'':'<b 
 case 'direct':
  feintDue=false;feintMode=earlyLook=-1;pick=-1
  if(attack)look=random(4);else offset=guardOffset()
- scene('あっちむいて',bar()+(attack?hand(3,true):hand(4))+keys())
+ scene('あっちむいて',bar()+(attack?hand(3,true):hand(4))+keys(false,-1,attack?'point':'face'))
  rhythm('pair',next('reveal'))
  if(attack&&feintRate(currentLevel,Math.round(60000/beat)))later(beat*1.6,()=>{
   if(phase==='direct'){feintDue=true;checkFeint()}
