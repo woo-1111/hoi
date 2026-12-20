@@ -179,11 +179,12 @@ header small{font-size:3.5cqw}
 #postScore p{margin-top:4cqw}
 .net .copyCode{font-size:3.6cqw;padding:1.4cqw 3cqw;min-height:0;margin:2cqw auto 0;border-radius:6cqw}
 
-.shareOpen{background:var(--k);color:white}
+
 .shareMenu,.shareMenu *{touch-action:pan-y}
 .shareMenu img{display:block;height:min(68cqw,36cqh);width:auto;margin:0 auto;border:1px solid #ccc;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
 .shareMenu .sub,.shareMenu .primary{display:flex;align-items:center;justify-content:center;color:var(--k);text-decoration:none;border:2px solid;height:11cqw;font-size:4.3cqw;margin-top:2.3cqw}
-.shareMenu #tweet{background:var(--k);color:white;border-color:var(--k)}
+.shareMenu a.sub{background:white;border-color:var(--k)}
+.shareMenu p:empty{display:none}
 .shareMenu [hidden]{display:none}
 .shareMenu p{font-size:3.45cqw;line-height:1.35;margin:2.6cqw 0}
 </style>
@@ -737,24 +738,33 @@ async function rpc(name,args={}){
  return res.json()
 }
 const gameLink='https://woo-1111.github.io/hoi/'
-const shareButton='<button class="sub shareOpen" data-do="shareRecord">記録をシェア</button>'
+const shareButton='<button class="sub" data-do="shareRecord">記録をシェア</button>'
 // The QR matrix encodes gameLink, including a two-module margin.
 const gameQR='000000000000000000000000000000000/000000000000000000000000000000000/001111111011011010011110111111100/001000001001011001010010100000100/001011101000100010100110101110100/001011101001011000111100101110100/001011101010000110011110101110100/001000001010010011001010100000100/001111111010101010101010111111100/000000000001101000001110000000000/000111111100101011110100011000100/000010100011000101011101111100100/000010101001111101000011111110000/001110010010010000000111111101000/000001101100101111011101010011100/001100110100111001110111101101100/001110111111001111110011010000000/000010110001100110000111101101100/000000111110100010010001010110100/001000000011110011101111111011100/001001111001010100001010101100000/001010010110110010100000100100100/001100011110111000111111111110100/000000000010101110010110001101100/001111111011001101101110101001000/001000001010100001000110001100000/001011101011110101011011111111000/001011101011101011001111010100000/001011101011010011101111111001000/001000001010101110100010101101000/001111111001111000111101101010000/000000000000000000000000000000000/000000000000000000000000000000000'.split('/')
 function recordData(){
  const endless=currentLevel===ENDLESS
  const speed=Math.round(60000/beat)
- const result=endless?score+'連勝':'ステージ5クリア'
+ const result=endless?score+'連勝':'全ステージクリア'
  const challenge=endless?'あなたは何連勝できる？':'あなたもクリアできる？'
- const text='あっちむいてほいで'+result+'！\n最高 '+speed+' BPM　ビンタ '+stageSlaps+'回\n'+challenge+'\n#あっちむいてほい'
- return {endless,speed,result,challenge,text,wins:score,slaps:stageSlaps}
+ const slaps=endless?stageSlaps:stats.slaps
+ const first=endless?'最高 '+speed+' BPM':'プレイ数 '+stats.plays+'回'
+ const text='あっちむいてほいで'+result+'！\n'+first+'　ビンタ回数 '+slaps+'回\n'+challenge+'\n#あっちむいてほい\n'+gameLink
+ return {endless,speed,result,challenge,text,wins:score,plays:stats.plays,slaps}
+}
+// Render the same static artwork as cover(), with both PNGs embedded for export.
+async function coverImage(){
+ const body=slapArt(3).replace(/<use href="#(art-[^"]+)" class="[^"]*"\/>/g,(_,id)=>$('#'+id).outerHTML)
+ const art=svg('-170 -150 340 340',body,'xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"')
+ const img=new Image()
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(art)
+ await img.decode()
+ return img
 }
 async function poster(data){
  const canvas=document.createElement('canvas')
  canvas.width=1080;canvas.height=1920
- const c=canvas.getContext('2d'),ink='#181818',red='#e83729',paper='#fff9ed'
- const face=new Image()
- face.src=$('#art-hit3').getAttribute('href')
- await face.decode()
+ const c=canvas.getContext('2d'),ink='#181818',red='#e83729',paper='white'
+ const illustration=await coverImage()
  function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
  function label(text,x,y,size,color=ink,max=950){
   c.font='900 '+size+'px Arial,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif'
@@ -764,20 +774,12 @@ async function poster(data){
  rect(0,0,1080,1920,paper)
  rect(0,0,1080,30,ink);rect(0,1890,1080,30,ink)
  label('あっちむいてほい',540,215,84)
- rect(295,297,490,86,ink)
- label(data.endless?'エンドレス':'ステージ 5',540,340,48,'white')
- c.save();c.translate(540,725);c.rotate(-.09)
- c.beginPath()
- for(let i=0;i<36;i++){
-  const a=i*Math.PI/18,k=i%2?.61:1
-  c.lineTo(Math.cos(a)*480*k,Math.sin(a)*324*k)
- }
- c.closePath();c.fillStyle='#ffcc39';c.fill();c.lineWidth=7;c.strokeStyle=ink;c.stroke()
- c.drawImage(face,-334,-334,668,668);c.restore()
- label(data.endless?data.wins+'連勝':'クリア！',540,1165,207,red,920)
+ label(data.endless?'エンドレス':'全ステージ',540,337,54)
+ c.drawImage(illustration,0,0,1080,884,60,256,960,786)
+ label(data.endless?data.wins+'連勝':'クリア！',540,1180,207,red,920)
  rect(92,1316,896,6,ink);rect(92,1480,896,6,ink);rect(537,1342,5,118,ink)
- label('最高BPM',315,1366,38);label('ビンタ回数',765,1366,38)
- label(String(data.speed),315,1435,67);label(data.slaps+'回',765,1435,64,390)
+ label(data.endless?'最高BPM':'プレイ数',315,1366,38);label('ビンタ回数',765,1366,38)
+ label(data.endless?String(data.speed):data.plays+'回',315,1435,67,390);label(data.slaps+'回',765,1435,64,390)
  label(data.challenge,391,1610,54,ink,585)
  label('woo-1111.github.io/hoi/',391,1691,40,ink,575)
  rect(677,1508,312,312,'white')
@@ -786,7 +788,7 @@ async function poster(data){
 }
 function shareRecord(){
  const modal=$('#sheet .modal'),prev=modal.innerHTML,data=recordData()
- const intent='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text,url:gameLink})
+ const intent='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text})
  modal.innerHTML='<div class="shareMenu" role="dialog" aria-label="記録をシェア"><h3>記録をシェア</h3>'+
   '<img id="poster" alt="'+data.result+'の共有画像" hidden>'+
   '<a class="sub" id="tweet" target="_blank" rel="noopener noreferrer">Xでシェア</a>'+
@@ -797,7 +799,7 @@ function shareRecord(){
  $('#tweet').href=intent
  let url
  $('#shareBack').onclick=()=>{if(url)URL.revokeObjectURL(url);modal.innerHTML=prev}
- const plain={text:data.text,url:gameLink}
+ const plain={text:data.text}
  function enableShare(payload){
   if(!navigator.share)return
   send.hidden=false
@@ -818,7 +820,7 @@ function shareRecord(){
   }catch{}
   enableShare(fileData||plain)
   if(!fileData)send.textContent='記録とリンクを共有'
-  hint.textContent='ストーリーズには保存した画像を使えます'
+  hint.textContent=''
   saveLink.onclick=()=>{hint.textContent='写真に保存するには、画像を長押ししてください'}
  }).catch(()=>{hint.textContent='画像を作成できませんでした';send.textContent='記録とリンクを共有';enableShare(plain)})
 }
