@@ -135,12 +135,13 @@ header .duelPoints{font-size:4.4cqw;letter-spacing:0}
 header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;padding:1.6cqw 3cqw}
 header small{font-size:3.5cqw}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash .48s both}
-.incoming svg{position:absolute;left:22%;top:31%;width:56%;animation:rush .38s both}
+.preparing{position:absolute;right:5%;bottom:4%;font-size:4cqw}
+.incoming svg{position:absolute;left:22%;top:44%;width:56%;height:auto;aspect-ratio:1000/1040;overflow:visible;transform-origin:center;animation:rush .4s ease-out both}
 @keyframes rush{
- 0%{transform:translate(var(--dx),var(--dy)) scale(.7)}
- 40%{transform:translate(0,0) scale(1.17)}
- 65%{opacity:1}
- 100%{transform:translate(calc(-1 * var(--dx)),calc(-1 * var(--dy))) scale(1.48);opacity:0}
+ 0%{transform:translate(var(--dx),calc(-50% + var(--dy))) rotate(var(--tilt)) scale(.4);opacity:.12}
+ 32%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
+ 48%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.28);opacity:1}
+ 100%{transform:translate(calc(-.4 * var(--dx)),calc(-50% - .4 * var(--dy))) rotate(0deg) scale(1.65);opacity:0}
 }
 @keyframes flash{0%,100%{box-shadow:none}35%{box-shadow:inset 0 0 10cqw 2cqw #ef4242ad}}
 #worldList{max-height:39cqh;overflow:auto;touch-action:pan-y}
@@ -263,7 +264,7 @@ const netBtn=(id,text,cl='sub')=>'<button class="'+cl+'" data-do="'+id+'">'+text
 const backLobby=netBtn('online','戻る'),exitRoom=netBtn('leave','ステージ選択に戻る')
 let room=null
 function netModal(title,body){
- stop();pointer=null;phase='lobby';rim();header.innerHTML='';stage.innerHTML=''
+ stop();pointer=null;phase='lobby';rim();header.innerHTML='';stage.innerHTML='';background()
  overlay('<div class="net"><h3>'+title+'</h3>'+body+'</div>')
 }
 function leaveRoom(msg){
@@ -318,7 +319,7 @@ function connectRoom(host){
  if(!/^[A-F0-9]{8}$/.test(code))return $('#warning').textContent='ルームコードを確認してください'
  const r=room={host,rules,code,id:netID(),peer:null,last:Date.now(),n:0,me:0,them:0,step:'wait',inbox:new Map()}
  waiting(r)
- const topic='realtime:hoi3-'+code
+ const topic='realtime:hoi4-'+code
  const fail=()=>{if(room===r)leaveRoom('接続が切れました')}
  function ready(){
   if(room!==r)return
@@ -380,8 +381,10 @@ function receive(r,m){
  if(m.type==='hit'){
   if(m.v<0||phase!=='duel'||r.step==='result')return
   if(m.n===r.n+1&&m.active){r.earlyHit=m;return}
-  if(m.n===r.n&&r.step==='hoi'&&m.active){
-   r.remoteHit=m.v;r.remoteFoul=!!m.foul
+  if(r.step==='start')return
+  if(m.n===r.n&&m.active){
+   if(r.step==='hoi')r.remoteHit=m.v
+   if(m.foul)r.remoteFoul=true
   }
   r.gotHit=true;showHit(m.v,true)
   return
@@ -409,45 +412,60 @@ function rematch(r){
 function startMatch(r){
  // Sequence numbers continue across matches to reject stale messages.
  r.ready=r.peerReady=r.sent=r.foul=false
- r.me=r.them=0;r.clock=0;r.preCue=false;r.inbox.clear()
+ r.me=r.them=0;r.clock=0;r.queuedUntil=0;r.earlyHit=r.preview=null;r.inbox.clear()
  beat=60000/r.rules.rate
  stop();phase='duel';r.step='start';currentLevel=FREE;resetMusic()
- scene('準備')
+ silence();rim();header.innerHTML=''
+ box.querySelectorAll('.incoming').forEach(h=>h.remove())
+ stage.innerHTML='<small class="preparing">準備中</small>'
  later(900,()=>round(r))
 }
 function round(r,tie=false){
- rim();r.step='intro';r.foul=r.gotHit=false
+ rim();r.foul=r.gotHit=r.remoteFoul=false
  const speed=Math.min(300,r.rules.rate+(r.rules.rise?(r.me+r.them)*10:0))
  beat=60000/speed
  header.innerHTML='<span class="duelPoints">自分 '+r.me+' − '+r.them+' 相手</span><small>'+speed+' BPM</small>'+netBtn('leave','退出','quit')
  if(tie)return ask(r,'rps',true)
+ beginInput(r,'intro')
  scene('さいしょは',hand(0)+hand(0,true))
- rhythm('pair',()=>{scene('グー!!',hand(0,false,0,true)+hand(0,true,0,true));rhythm('long',()=>ask(r,'rps'))})
+ replayEarly(r)
+ rhythm('pair',()=>{
+  if(!r.foul&&!r.remoteFoul)scene('グー!!',hand(0,false,0,true)+hand(0,true,0,true))
+  rhythm('long',()=>sealInput(r))
+ })
+}
+function beginInput(r,step){
+ r.n++;r.step=step;r.value=-1;r.sent=false;r.remoteHit=-1
+}
+function replayEarly(r){
+ if(r.earlyHit?.n===r.n){
+  const m=r.earlyHit;r.earlyHit=null;receive(r,m)
+ }
 }
 function ask(r,step,tie=false){
- r.n++;r.step=step;r.value=-1;r.sent=false;r.tie=tie;r.remoteHit=-1;r.remoteFoul=false
+ beginInput(r,step);r.tie=tie
  if(step==='rps')scene(tie?'あいこで':'じゃんけん',hand(0)+hand(0,true)+bar()+keys(true))
  if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys())
  if(step==='hoi'){
   r.gotHit=false;const {aim,look,attack}=r
   scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
  }
- if(r.earlyHit?.n===r.n){
-  const m=r.earlyHit;r.earlyHit=null;receive(r,m)
+ replayEarly(r)
+ rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>sealInput(r))
+}
+// Intro, reveal and hoi close a four-beat measure. A foul in its first
+// half carries only to the end of that measure.
+function sealInput(r){
+ r.sent=true
+ if(!r.inbox.has(r.n)&&['hoi','intro','show','penalty'].includes(r.step)
+    &&(r.step==='hoi'||r.foul||r.remoteFoul)){
+  r.preview=outcome(r,r.remoteHit,r.remoteFoul)
+  renderPoint(r,...r.preview)
  }
- rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>{
-  r.sent=true
-  // Show the last broadcast state on the beat. Only final packets award points.
-  if(step==='hoi'&&!r.inbox.has(r.n)){
-   r.preview=outcome(r,r.remoteHit,r.remoteFoul)
-   renderPoint(r,...r.preview)
-  }
-  // Lock the visible choices while the other player's final input is in flight.
-  stage.querySelectorAll('.key').forEach(k=>k.disabled=true)
-  r.send({type:'final',n:r.n,v:r.value,foul:r.foul})
-  r.limit=setTimeout(()=>{if(room===r)leaveRoom('相手の入力を受信できませんでした')},8000)
-  finishInput(r)
- })
+ stage.querySelectorAll('.key').forEach(k=>k.disabled=true)
+ r.send({type:'final',n:r.n,v:r.value,foul:r.foul})
+ r.limit=setTimeout(()=>{if(room===r)leaveRoom('相手の入力を受信できませんでした')},8000)
+ finishInput(r)
 }
 function netPick(r,i){
  if(!['rps','direct'].includes(r.step)||r.sent||performance.now()>=endTime)return
@@ -466,18 +484,18 @@ function showHit(dir,received){
   return
  }
  face.innerHTML=svg('-110 -110 220 220',head())
- const [x,y,angle,side]=[[0,1,45,'back'],[-1,0,-45,'palm'],[0,-1,45,'palm'],[1,0,45,'back']][dir]
+ const [x,y,angle,side]=[[0,1,60,'back'],[-1,0,-15,'palm'],[0,-1,60,'palm'],[1,0,15,'back']][dir]
  // Start beneath the PNG's open wrist, with the same stroke width as the outline.
  const arm=path(side==='palm'?'M264 901 Q300 955 298 1040 L160 4700 H690 L552 1040 Q550 955 595 901':'M257 901 Q300 958 298 1040 L160 4700 H690 L552 1040 Q550 958 584 901','white','#000',43)
- const art=group('rotate('+angle+' 500 520)',arm+sprite(side))
- box.insertAdjacentHTML('beforeend','<div class="incoming" style="--dx:'+x*160+'%;--dy:'+y*205+'%">'+svg('0 0 1000 1040',art)+'</div>')
+ const art=svg('0 0 1000 1040',arm+sprite(side))
+ box.insertAdjacentHTML('beforeend','<div class="incoming" style="--dx:'+x*100+'%;--dy:'+y*100+'%;--tilt:'+angle+'deg">'+art+'</div>')
  const palm=box.querySelector('.incoming')
  setTimeout(()=>palm?.remove(),500)
  stage.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
  navigator.vibrate?.(60)
 }
 function netSwipe(r,dir){
- if(!r||['wait','result'].includes(r.step))return
+ if(!r||['wait','start','result'].includes(r.step))return
  const active=!r.sent&&performance.now()<endTime&&['rps','direct','hoi','intro','show'].includes(r.step)
  if(active){
   if(r.step!=='hoi'||!r.attack||r.look===r.aim)r.foul=true
@@ -512,15 +530,28 @@ function finishInput(r){
  clearTimeout(r.limit)
  const other=r.inbox.get(r.n);r.inbox.delete(r.n)
  const a=r.value,b=other.v,s=r.step
- r.sent=false;r.step='show'
- if(r.foul||other.foul)return point(r,r.foul&&other.foul?0:r.foul?-1:1,'反則')
+ r.sent=false
+ if(other.foul)r.remoteFoul=true
+ if(r.foul||r.remoteFoul){
+  if(s==='rps'||s==='direct'){
+   beginInput(r,'penalty')
+   replayEarly(r)
+   return rhythm('long',()=>sealInput(r))
+  }
+  return point(r,...outcome(r,b,r.remoteFoul))
+ }
+ if(s==='intro')return ask(r,'rps')
+ if(s==='show')return r.wasTie?ask(r,'rps',true):ask(r,'direct')
  if(s!=='hoi'&&(a<0||b<0))return timeoutReveal(r,a,b,s)
  if(s==='rps'){
   if(b>2)return leaveRoom('通信エラー')
   r.attack=(b-a+3)%3===1
   if(a!==b)rim(r.attack?'win':'lose')
   scene(r.tie?'しょ!!':'ぽい!!',hand(b,false,0,true)+hand(a,true,0,true)+(a===b?'':'<b class="verdict">'+(r.attack?'勝ち':'負け')+'</b>'))
-  return rhythm('long',()=>a===b?ask(r,'rps',true):ask(r,'direct'))
+  r.wasTie=a===b
+  beginInput(r,'show')
+  replayEarly(r)
+  return rhythm('long',()=>sealInput(r))
  }
  if(s==='direct'){
   r.aim=r.attack?a:b;r.look=r.attack?b:a
@@ -538,7 +569,7 @@ function point(r,delta,why){
  r.preview=null
  rhythm('finish',()=>{
   if(Math.max(r.me,r.them)<r.rules.goal)return round(r)
-  r.step='result';resetMusic()
+  r.step='result'
   resultRoom(r)
  })
 }
@@ -713,7 +744,7 @@ function musicBeats(count,t){
 }
 function background(){
  if(!master||!music||muted||paused||!ac.createOscillator||musicTimer!==null)return
- if(!['home','levels','free','end'].includes(phase)&&!(phase==='duel'&&room?.clock))return
+ if(!['home','levels','free','end','lobby'].includes(phase)&&!(phase==='duel'&&room?.clock))return
  const now=ac.currentTime
  if(nextMusic<now)nextMusic=now
  while(nextMusic<now+.12){musicBeats(1,nextMusic);nextMusic+=beat/1000}
@@ -850,26 +881,35 @@ let jobs=[],paused=false,endTime=0
 function stop(){jobs.forEach(j=>clearTimeout(j.id));jobs=[];paused=false;$('#sheet')?.remove()}
 function arm(j){j.at=performance.now()+j.ms;j.id=setTimeout(()=>{jobs=jobs.filter(x=>x!==j);j.fn()},j.ms)}
 function later(ms,fn){let j={ms,fn};jobs.push(j);arm(j);return j}
-// Keep the beat grid independent of the round-trip time. Only presentation
-// frames absorb small delays, never the player's input window.
+// Schedule the entire result whistle before the final packet arrives.
 function duelRhythm(r,type,next,len){
  const now=performance.now()
  if(!r.clock||now-r.clock>beat*.75)r.clock=now
- const base=r.clock
- const audioNow=ac?.currentTime||0
- const cue=(offset,long=false)=>{
-  if(master&&!muted)playWhistle((long?1.1:.15)*beat/600,Math.max(audioNow,audioNow+(offset-now)/1000))
+ const base=r.clock, audioNow=ac?.currentTime||0
+ function cue(at,long=false){
+  if(at<=r.queuedUntil+.5)return
+  if(master&&!muted)playWhistle((long?1.1:.15)*beat/600,Math.max(audioNow,audioNow+(at-now)/1000))
+  r.queuedUntil=at
  }
- if(!r.preCue)cue(base,type==='long')
- r.preCue=false
+ const input=['direct','rps','hoi'].includes(r.step)
+ const resultNext=['hoi','timeout','penalty'].includes(r.step)
+ const boundary=base+len*beat
+ endTime=boundary
+ if(input){
+  // Keep the visible countdown and decision on the same beat.
+  stage.querySelectorAll('.bar>div,.strip>div').forEach(el=>el.style.animationDuration=(endTime-now)+'ms')
+ }
+ r.clock=boundary
+ cue(base,type==='long')
  if(type==='pair'||type==='finish')cue(base+beat)
  if(type==='finish')cue(base+2*beat,true)
- const input=['direct','rps','hoi'].includes(r.step)
- r.clock=base+len*beat
- endTime=input?Math.max(now+len*beat,r.clock):r.clock
- if(input){
-  cue(r.step==='hoi'?endTime:r.clock,r.step==='rps')
-  r.preCue=true
+ if(resultNext){
+  cue(boundary)
+  cue(boundary+beat)
+  cue(boundary+2*beat,true)
+ }else if(type!=='finish'){
+  // Both the normal next phrase and a foul result begin on this beat.
+  cue(boundary,r.step==='rps'||(r.step==='intro'&&type==='pair'))
  }
  if(!nextMusic)nextMusic=audioNow
  background()
