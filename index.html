@@ -76,6 +76,9 @@ h3{font-size:7cqw;margin:0 0 4cqw;-webkit-text-stroke:.2cqw}
 .mix label{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:1cqw;text-align:left;font-size:4.4cqw;margin-top:2.4cqw}
 .mix input[type=number]{font:inherit;font-size:max(16px,4cqw);color:inherit;background:white;border:1.5px solid;border-radius:1.5cqw;width:21cqw;padding:1cqw;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
 .mix input[type=range]{width:100%;margin:0;accent-color:var(--k);height:6cqw}
+.audioToggle{width:100%;align-items:center;padding:3cqw 0;font-size:4.5cqw;border:0;border-bottom:2px dashed #ddd;border-radius:0}
+.audioToggle span{padding:1cqw 3cqw;border-radius:5cqw;background:#eee}
+.audioToggle[aria-pressed=true] span{color:white;background:var(--k)}
 .mixTest{display:flex;gap:1.5cqw}
 .mixTest button{flex:1;min-width:0}
 .mix p{font-size:3.6cqw;line-height:1.4;margin:1cqw 0}
@@ -353,7 +356,7 @@ function connectRoom(host){
   if(room!==r)return
   const ping=()=>{
    if(Date.now()-r.last>(r.peer?12000:host?600000:12000))return leaveRoom(r.peer?'相手が切断しました':host?'待機時間が終了しました':'ルームが見つかりません')
-   if(!r.peer&&!host)r.send({type:'hello'})
+   if(!r.peer&&!host)r.send({type:'hello',sync:1})
    if(r.peer)r.send({type:'ping'})
   }
   ping();r.timer=setInterval(ping,1500)
@@ -391,10 +394,10 @@ function receive(r,m){
  if(room!==r||!m||typeof m.from!=='string'||m.from===r.id||(m.to&&m.to!==r.id))return
  if(m.type==='hello'&&r.host){
   if(r.peer&&r.peer!==m.from)return r.send({type:'full',recipient:m.from})
-  r.peer=m.from;r.send({type:'welcome',rules:r.rules})
+  r.sync=m.sync===1;r.peer=m.from;r.send({type:'welcome',rules:r.rules,sync:1})
   if(r.step==='wait')waiting(r)
  }else if(!r.host&&!r.peer&&m.type==='welcome'&&validRules(m.rules)){
-  r.peer=m.from;r.rules=m.rules;waiting(r)
+  r.sync=m.sync===1;r.peer=m.from;r.rules=m.rules;waiting(r)
  }else if(m.type==='full'&&m.recipient===r.id&&!r.peer)return leaveRoom('このルームは満員です')
  if(m.from!==r.peer)return
  r.last=Date.now()
@@ -403,6 +406,22 @@ function receive(r,m){
   r.peerReady=true
   if(r.step==='result')resultRoom(r)
   return
+ }
+ if(m.type==='probe'&&!r.host&&r.step==='start'&&m.n===r.n){
+  return r.send({type:'echo',n:r.n,i:m.i,at:performance.now()})
+ }
+ if(m.type==='echo'&&r.host&&r.probes&&m.n===r.n){
+  const t=r.probes.get(m.i),now=performance.now()
+  if(t===undefined||!Number.isFinite(m.at))return
+  r.probes.delete(m.i)
+  const rtt=now-t
+  if(!r.best||rtt<r.best.rtt)r.best={rtt,offset:m.at-(now+t)/2}
+  if(++r.samples>=5)launchClock(r)
+  return
+ }
+ if(m.type==='launch'&&!r.host&&r.step==='start'&&m.n===r.n&&!r.clock&&Number.isFinite(m.at)){
+  if(Math.abs(m.at-performance.now())>4000)return leaveRoom('同期できませんでした')
+  return armClock(r,m.at)
  }
  if(m.type==='begin'&&!r.host&&r.step==='wait')return startMatch(r)
  if(m.type==='ping'||!Number.isInteger(m.n)||m.n<r.n||m.n>r.n+1)return
@@ -441,13 +460,36 @@ function rematch(r){
 function startMatch(r){
  // Sequence numbers continue across matches to reject stale messages.
  r.ready=r.peerReady=r.sent=r.foul=false
- r.me=r.them=0;r.clock=0;r.queuedUntil=0;r.earlyHit=r.preview=null;r.inbox.clear()
+ r.me=r.them=0;r.clock=0;r.earlyHit=r.preview=null;r.inbox.clear()
  beat=60000/r.rules.rate
  stop();phase='duel';r.step='start';currentLevel=FREE;resetMusic()
  silence();rim();header.innerHTML=''
  box.querySelectorAll('.incoming').forEach(h=>h.remove())
  stage.innerHTML='<small class="preparing">準備中</small>'
- later(900,()=>round(r))
+ if(!r.sync)return armClock(r,performance.now()+900)
+ // Use the fastest round trip to minimize queueing bias. Both clocks are monotonic.
+ r.limit=setTimeout(()=>{if(room===r)leaveRoom('同期できませんでした')},6000)
+ if(!r.host)return
+ r.probes=new Map();r.samples=0;r.best=null
+ for(let i=0;i<7;i++)later(50+i*85,()=>{
+  if(!r.probes)return
+  r.probes.set(i,performance.now())
+  r.send({type:'probe',n:r.n,i})
+ })
+ later(1500,()=>{if(r.probes&&r.best)launchClock(r)})
+}
+function launchClock(r){
+ const at=performance.now()+Math.min(2400,Math.max(500,r.best.rtt*1.5+180))
+ r.probes=null
+ r.send({type:'launch',n:r.n,at:at+r.best.offset})
+ armClock(r,at)
+}
+function armClock(r,at){
+ clearTimeout(r.limit)
+ r.clock=at;r.cues=new Set()
+ r.audioOrigin=(ac?.currentTime||0)-performance.now()/1000
+ queueBar(r,at,true);queueMusic(r,at,4)
+ later(Math.max(0,at-performance.now()),()=>round(r))
 }
 function round(r,tie=false){
  rim();r.foul=r.gotHit=r.remoteFoul=false
@@ -566,6 +608,7 @@ function incomingSlap(dir,demo){
 }
 function netSwipe(r,dir){
  if(!r||['wait','start','result'].includes(r.step))return
+ countSlap()
  const active=!r.sent&&performance.now()<endTime&&['rps','direct','hoi','intro','show'].includes(r.step)
  if(active){
   if(r.step!=='hoi'||!r.attack||r.look===r.aim)r.foul=true
@@ -592,7 +635,7 @@ const pointReasons={
  wrong:["ビンタの方向を間違えた","","相手が間違えてビンタした"],
  early:["ビンタが早すぎた","","相手はビンタが早すぎた"],
  foul:["不用意にビンタをしてはならない","叩き合わないでください","相手が不用意なビンタをした"],
- corrected:[dir=>dirs[dir]+"に向かされた","","相手の向きを正した"]
+ corrected:[dir=>dirs[dir]+"を向かされた","","相手の向きを正した"]
 }
 function outcome(r,b,foul){
  if(r.foul||foul){
@@ -661,7 +704,7 @@ function point(r,delta,why){
  })
 }
 function disconnect(r){
- if(phase==='duel'){silence();resetMusic()}
+ if(phase==='duel'){stop();silence();resetMusic()}
  room=null;clearInterval(r.timer);clearInterval(r.heartbeat);clearTimeout(r.limit);r.channel?.close()
 }
 let pendingScore=Promise.resolve()
@@ -798,8 +841,10 @@ function levelMenu(){
 }
 
 const dirs=['上','右','下','左'],names=['グー','チョキ','パー']
-let page=0,phase='',score=0,pick=-1,cpu,attack,target,look,swipe,reason,ac,master,muted=false,stats={plays:0,clears:0,hits:0,best:0,endlessBest:0}
+let page=0,phase='',score=0,pick=-1,cpu,attack,target,look,swipe,reason,ac,master,muted=false,stats={plays:0,slaps:0,endlessBest:0}
 try{Object.assign(stats,JSON.parse(localStorage.hoiStats||'{}'));muted=localStorage.hoiMuted==='1'}catch{}
+if(!Number.isSafeInteger(stats.slaps))stats.slaps=0
+function countSlap(){stats.slaps++;save()}
 function save(){try{localStorage.hoiStats=JSON.stringify(stats);localStorage.hoiMuted=+muted}catch{}}
 let music=true,stepMusic=0,nextMusic=0,musicTimer=null
 try{music=localStorage.hoiMusic!=='0'}catch{}
@@ -814,9 +859,9 @@ const bassLine=[38,45,38,41,34,41,36,43,38,45,41,48,43,38,33,40]
 const melody=[62,0,65,69,0,67,65,0,62,0,60,62,64,0,55,0,
               57,0,62,65,0,69,72,0,70,0,69,65,64,0,61,0]
 const tracks={bgm:'BGM',whistle:'笛',slap:'ビンタ',button:'ボタン'}
-const levels={},buses={}
+const defaults={bgm:120,whistle:18,slap:18,button:8},levels={},buses={}
 for(const key of Object.keys(tracks)){
- levels[key]=100
+ levels[key]=defaults[key]
  try{
   const n=JSON.parse(localStorage.hoiMix||'{}')[key]
   if(Number.isInteger(n)&&n>=0&&n<=200)levels[key]=n
@@ -864,15 +909,21 @@ function musicBeats(count,t){
 }
 function background(){
  if(!master||!music||muted||paused||!ac.createOscillator||musicTimer!==null)return
- if(!['home','levels','free','end','lobby'].includes(phase)&&!(phase==='duel'&&room?.clock))return
+ if(!['levels','free','end','lobby'].includes(phase))return
  const now=ac.currentTime
  if(nextMusic<now)nextMusic=now
  while(nextMusic<now+.12){musicBeats(1,nextMusic);nextMusic+=beat/1000}
  musicTimer=setTimeout(()=>{musicTimer=null;background()},65)
 }
-function musicButton(){
- const label=music?'BGMをオフ':'BGMをオン'
- return '<button data-do="music" aria-label="'+label+'" title="'+label+'">'+svg('0 0 40 40',path('M13 29V10L33 5V24M13 16L33 11','none',K,3)+circle(8,29,6)+circle(28,24,6)+(music?'':path('M4 4L36 36','none','white',7)+path('M4 4L36 36','none',K,3)))+'</button>'
+function soundSettings(){
+ $('#sheet')?.remove()
+ const toggle=(id,label,off)=>'<button class="row audioToggle" data-do="'+id+'" aria-pressed="'+off+'">'+label+'<span>'+(off?'オン':'オフ')+'</span></button>'
+ overlay('<div class="settings mix" role="dialog" aria-label="音の設定"><h3>音の設定</h3>'+
+  toggle('music','BGMミュート',!music)+toggle('allMute','全音ミュート',muted)+
+  '<label>BGM音量<input type="number" id="num-bgm" aria-label="BGMの音量" inputmode="numeric" min="0" max="200" value="'+levels.bgm+'">%</label>'+
+  '<input type="range" id="vol-bgm" aria-label="BGMの調整" min="0" max="200" value="'+levels.bgm+'">'+
+  '<button class="primary" data-do="close">とじる</button></div>')
+ bindVolume('bgm')
 }
 const clickPCM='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AQABAAEAAQAAAAAAAAAAAP/////9//3//P/8//v/+//6//r/+v/6//r/+v/6//r/+v/6//v/+//8//z//f/9//7//v//////AAAAAAEAAQABAAEAAgACAAIAAgACAAIAAgACAAMAAwADAAMAAwADAAQABAAFAAUABwAHAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEQARABEAEQAQABAAEAAQABAAEAAPAA8ADgAOAA4ADgANAA0ADAAMAAsACwAKAAoACQAJAAcABwAFAAUAAgACAAAAAAD9//3/+v/6//b/9v/z//P/8P/w/+z/7P/p/+n/5v/m/+P/4//h/+H/3//f/93/3f/b/9v/2v/a/9n/2f/Z/9n/2f/Z/9r/2v/b/9v/3f/d/9//3//i/+L/5f/l/+j/6P/s/+z/8P/w//T/9P/5//n//v/+/wMAAwAIAAgADQANABIAEgAXABcAHAAcACEAIQAlACUAKQApAC0ALQAwADAAMgAyADMAMwA0ADQANAA0ADQANAAyADIAMAAwAC0ALQApACkAJQAlACAAIAAbABsAFQAVAA8ADwAJAAkAAwADAP3//f/3//f/8f/x/+v/6//m/+b/4f/h/9z/3P/X/9f/0//T/9D/0P/N/83/y//L/8n/yf/J/8n/yf/J/8n/yf/L/8v/zf/N/9D/0P/U/9T/2P/Y/93/3f/j/+P/6P/o/+7/7v/0//T/+//7/wEAAQAHAAcADAAMABIAEgAXABcAGwAbACAAIAAjACMAJgAmACkAKQArACsALAAsAC0ALQAtAC0ALQAtACsAKwApACkAJwAnACQAJAAhACEAHQAdABkAGQAUABQAEAAQAAsACwAGAAYAAgACAP3//f/4//j/9P/0//D/8P/s/+z/6f/p/+b/5v/k/+T/4v/i/+H/4f/h/+H/4f/h/+H/4f/j/+P/5P/k/+b/5v/o/+j/6//r/+3/7f/w//D/8//z//X/9f/4//j/+//7//7//v8BAAEABQAFAAgACAALAAsADgAOABIAEgAUABQAFwAXABkAGQAaABoAGwAbABsAGwAaABoAGQAZABcAFwAUABQAEQARAA4ADgAKAAoABwAHAAMAAwD//////P/8//j/+P/1//X/8v/y/+//7//t/+3/6//r/+n/6f/o/+j/5//n/+f/5//n/+f/6P/o/+n/6f/q/+r/7P/s/+//7//y//L/9f/1//j/+P/8//z/AAAAAAMAAwAHAAcACgAKAA0ADQAQABAAEgASABQAFAAVABUAFgAWABYAFgAVABUAFAAUABMAEwARABEADgAOAAsACwAIAAgABQAFAAIAAgD/////+//7//j/+P/1//X/8//z//D/8P/u/+7/7f/t/+z/7P/r/+v/6//r/+v/6//r/+v/7P/s/+3/7f/u/+7/8P/w//L/8v/0//T/9v/2//n/+f/7//v//v/+/wEAAQADAAMABgAGAAgACAALAAsADQANAA8ADwAQABAAEQARABIAEgASABIAEgASABIAEgARABEAEAAQAA8ADwANAA0ACwALAAkACQAHAAcABQAFAAIAAgAAAAAA/v/+//z//P/6//r/+P/4//f/9//1//X/9P/0//T/9P/z//P/8//z//P/8//0//T/9f/1//b/9v/3//f/+f/5//v/+//9//3//////wEAAQAEAAQABgAGAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEAAQABAAEAAPAA8ADgAOAA0ADQALAAsACQAJAAgACAAFAAUAAwADAAEAAQD//////f/9//r/+v/4//j/9v/2//T/9P/y//L/8P/w/+7/7v/t/+3/7P/s/+v/6//r/+v/6v/q/+v/6//r/+v/7f/t/+7/7v/w//D/8v/y//T/9P/3//f/+v/6//3//f//////AgACAAUABQAHAAcACgAKAAwADAAOAA4ADwAPABAAEAARABEAEgASABMAEwATABMAEgASABIAEgARABEAEAAQAA8ADwANAA0ACwALAAkACQAGAAYABAAEAAEAAQD+//7//P/8//n/+f/3//f/9P/0//L/8v/x//H/7//v/+//7//u/+7/7v/u/+//7//w//D/8f/x//P/8//1//X/9//3//n/+f/8//z//v/+/wEAAQADAAMABQAFAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEAAQABAAEAAQABAADwAPAA4ADgAMAAwACgAKAAgACAAGAAYABAAEAAEAAQD//////P/8//r/+v/3//f/9f/1//T/9P/y//L/8f/x//D/8P/w//D/8P/w//H/8f/y//L/8//z//X/9f/2//b/+P/4//v/+//9//3//////wEAAQADAAMABQAFAAcABwAIAAgACgAKAAsACwAMAAwADQANAA4ADgAOAA4ADgAOAA4ADgANAA0ADAAMAAsACwAKAAoACAAIAAYABgAEAAQAAQABAP/////8//z/+v/6//j/+P/1//X/8//z//L/8v/w//D/8P/w/+//7//v/+//7//v//D/8P/y//L/8//z//X/9f/3//f/+v/6//z//P//////AQABAAQABAAGAAYACQAJAAsACwANAA0ADwAPABAAEAARABEAEgASABIAEgASABIAEgASABEAEQAQABAADwAPAA0ADQAKAAoACAAIAAUABQACAAIA//////v/+//4//j/9f/1//L/8v/v/+//7f/t/+v/6//p/+n/6f/p/+j/6P/p/+n/6f/p/+v/6//t/+3/7//v//L/8v/1//X/+P/4//z//P//////AgACAAYABgAJAAkADAAMAA8ADwASABIAFAAUABUAFQAXABcAGAAYABgAGAAYABgAFwAXABYAFgAVABUAEwATABAAEAANAA0ACgAKAAcABwADAAMA//////v/+//3//f/9P/0//D/8P/u/+7/6//r/+n/6f/o/+j/5//n/+f/5//n/+f/6P/o/+r/6v/s/+z/7//v//L/8v/1//X/+f/5//3//f8AAAAABAAEAAgACAALAAsADgAOABEAEQATABMAFQAVABcAFwAYABgAGQAZABkAGQAYABgAFwAXABYAFgAUABQAEQARAA4ADgALAAsABwAHAAQABAAAAAAA/P/8//j/+P/0//T/8f/x/+7/7v/r/+v/6f/p/+f/5//m/+b/5v/m/+b/5v/n/+f/6P/o/+v/6//t/+3/8P/w//P/8//3//f/+v/6//7//v8CAAIABQAFAAkACQAMAAwADwAPABEAEQAUABQAFQAVABcAFwAXABcAGAAYABgAGAAXABcAFgAWABQAFAASABIADwAPAAwADAAJAAkABQAFAAEAAQD+//7/+v/6//b/9v/z//P/8P/w/+3/7f/r/+v/6f/p/+j/6P/n/+f/6P/o/+j/6P/q/+r/6//r/+7/7v/w//D/8//z//f/9//6//r//v/+/wEAAQAFAAUACAAIAAwADAAOAA4AEQARABMAEwAVABUAFgAWABcAFwAXABcAFwAXABcAFwAWABYAFAAUABIAEgAPAA8ADQANAAkACQAGAAYAAwADAP/////7//v/+P/4//X/9f/y//L/7//v/+3/7f/r/+v/6v/q/+r/6v/q/+r/6v/q/+v/6//t/+3/7//v//H/8f/0//T/9//3//r/+v/+//7/AQABAAQABAAHAAcACgAKAAwADAAPAA8AEAAQABIAEgATABMAFAAUABQAFAAUABQAEwATABIAEgAQABAADgAOAAwADAAJAAkABwAHAAQABAAAAAAA/f/9//r/+v/3//f/9P/0//L/8v/w//D/7v/u/+3/7f/s/+z/6//r/+z/7P/s/+z/7v/u/+//7//x//H/9P/0//b/9v/5//n//P/8//////8CAAIABQAFAAgACAAKAAoADQANAA4ADgAQABAAEQARABIAEgASABIAEgASABIAEgARABEAEAAQAA4ADgAMAAwACgAKAAgACAAFAAUAAwADAAAAAAD9//3/+//7//j/+P/1//X/8//z//H/8f/w//D/7//v/+7/7v/u/+7/7v/u/+//7//w//D/8v/y//T/9P/2//b/+P/4//v/+//9//3/AAAAAAMAAwAFAAUACAAIAAoACgAMAAwADgAOAA8ADwAQABAAEQARABEAEQARABEAEAAQABAAEAAOAA4ADQANAAsACwAJAAkABwAHAAUABQACAAIAAAAAAP3//f/7//v/+f/5//b/9v/0//T/8//z//H/8f/w//D/8P/w/+//7//w//D/8P/w//H/8f/y//L/9P/0//b/9v/4//j/+v/6//3//f//////AgACAAQABAAGAAYACAAIAAoACgALAAsADAAMAA0ADQAOAA4ADgAOAA4ADgAOAA4ADQANAAwADAALAAsACQAJAAgACAAGAAYABAAEAAIAAgAAAAAA/v/+//z//P/6//r/+P/4//f/9//1//X/9P/0//P/8//z//P/8//z//P/8//z//P/9P/0//X/9f/2//b/+P/4//r/+v/8//z//v/+/wAAAAACAAIAAwADAAUABQAHAAcACAAIAAoACgALAAsACwALAAwADAAMAAwADAAMAAwADAALAAsACgAKAAkACQAIAAgABwAHAAUABQAEAAQAAgACAAAAAAD//////f/9//v/+//6//r/+f/5//j/+P/3//f/9v/2//b/9v/1//X/9f/1//b/9v/2//b/9//3//j/+P/5//n/+v/6//z//P/9//3//////wAAAAACAAIAAwADAAQABAAFAAUABgAGAAcABwAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgABwAHAAYABgAFAAUABAAEAAMAAwACAAIAAQABAAAAAAD//////v/+//3//f/8//z/+//7//v/+//6//r/+v/6//r/+v/6//r/+v/6//r/+v/6//r/+//7//z//P/8//z//f/9//7//v//////AAAAAAEAAQACAAIAAgACAAMAAwAEAAQABAAEAAUABQAFAAUABQAFAAUABQAFAAUABQAFAAQABAAEAAQAAwADAAMAAwACAAIAAQABAAEAAQAAAAAA///////////+//7//v/+//3//f/9//3//P/8//z//P/8//z//P/8//z//P/9//3//f/9//3//f/+//7//v/+////////////AAAAAAAAAAABAAEAAQABAAIAAgACAAIAAgACAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwACAAIAAgACAAIAAgABAAEAAQABAAAAAAAAAAAAAAAAAP///////////v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v////////////////8AAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAP////////////////////////////////7//v/+//7//v/+//7//v////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAA////////////////////////////////////////////////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////////////////////////////////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP//////////////////////////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//////////////////////////////////////////////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD///////////////////////////////////////////////////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////////////////////////////////////////////////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP///////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let buttonBuffer
@@ -977,8 +1028,11 @@ function renderWhistle(seconds){
  for(let i=0;i<n;i++)out[i]*=Math.min(1,i/(rate*.004),(n-i)/Math.min(rate*.04,n*.23))
  return buf
 }
+let toneSample,tonesByLength=new Map()
 function playWhistle(d,when=0){
- let source=ac.createBufferSource();source.buffer=renderWhistle(d);source.connect(mixOutput("whistle"))
+ if(toneSample!==sample||tonesByLength.size>32){toneSample=sample;tonesByLength.clear()}
+ if(!tonesByLength.has(d))tonesByLength.set(d,renderWhistle(d))
+ let source=ac.createBufferSource();source.buffer=tonesByLength.get(d);source.connect(mixOutput("whistle"))
  voices.add(source);source.onended=()=>voices.delete(source);source.start(when)
 }
 function silence(){
@@ -1007,15 +1061,16 @@ function mixer(){
  overlay('<div class="settings mix"><h3>音量調整</h3><p>100% が元の音量です<br>変更はこの端末に自動保存されます</p>'+rows+
   (muted?'<p>現在は消音中です</p>':!music?'<p>BGMはオフです</p>':'')+
   '<div class="mixTest"><button data-do="tryWhistle" class="sub">笛を試聴</button><button data-do="trySlap" class="sub">ビンタを試聴</button></div>'+
-  '<button data-do="mixReset" class="sub">すべて100%に戻す</button><button data-do="mixBack" class="primary">戻る</button></div>')
- for(const key of Object.keys(tracks)){
+  '<button data-do="mixReset" class="sub">初期音量に戻す</button><button data-do="mixBack" class="primary">戻る</button></div>')
+ for(const key of Object.keys(tracks))bindVolume(key)
+}
+function bindVolume(key){
   const num=$('#num-'+key),vol=$('#vol-'+key)
   vol.oninput=()=>{num.value=vol.value;setVolume(key,+vol.value)}
   num.oninput=()=>{if(num.value!==''){setVolume(key,+num.value);vol.value=levels[key]}}
   num.onblur=num.onchange=()=>{num.value=levels[key]}
- }
 }
-let hitSpeed=100
+let hitSpeed=170
 try{const n=Number(localStorage.hoiHitSpeed);if(n>=25&&n<=250)hitSpeed=n}catch{}
 function settings(){
  overlay('<div class="settings"><h3>テンポ調整</h3><button class="sub" data-do="mix" style="margin:0 0 3cqw">音量調整</button><div class="tune"><button data-do="minus">−</button><strong id="value"></strong><button data-do="plus">＋</button></div><input id="speed" type="range" min="50" max="300" step="1" aria-label="BPM"><p id="info"></p><label class="debug"><input type="checkbox" id="manual">通常ステージでこのBPMを使う</label><label class="debug unlockTest">デバッグ用の解放<select id="debugUntil"><option value="0">通常の進行</option>'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'まで</option>').join('')+'</select></label><div class="mix"><label>相手のビンタ速度<input id="hitNum" type="number" min="25" max="250" aria-label="相手のビンタ速度">%</label><input type="range" id="hitRate" min="25" max="250" aria-label="ビンタ速度を調整"><div class="mixTest"><button type="button">↑</button><button type="button">→</button><button type="button">↓</button><button type="button">←</button></div><p>矢印で試す（標準 100%）</p></div><button class="sub" data-do="reset">100 BPM に戻す</button><button class="sub" data-do="sample">笛の音源を選ぶ</button><input hidden type="file" id="file" accept="audio/*,.mp3,.wav"><p id="sampleName"></p><button class="sub" data-do="preview">ピッピッピーを試聴</button><button class="primary" data-do="close">決定</button></div>')
@@ -1054,39 +1109,53 @@ let jobs=[],paused=false,endTime=0
 function stop(){jobs.forEach(j=>clearTimeout(j.id));jobs=[];paused=false;$('#sheet')?.remove()}
 function arm(j){j.at=performance.now()+j.ms;j.id=setTimeout(()=>{jobs=jobs.filter(x=>x!==j);j.fn()},j.ms)}
 function later(ms,fn){let j={ms,fn};jobs.push(j);arm(j);return j}
-// Schedule the entire result whistle before the final packet arrives.
+// Score time stays on the original beat grid, even when a final arrives late.
+function queueCue(r,at,long=false){
+ const key=Math.round(at)
+ if(r.cues.has(key))return
+ r.cues.add(key)
+ const when=r.audioOrigin+at/1000
+ if(master&&!muted&&when>=ac.currentTime-.025)
+  playWhistle((long?1.1:.15)*beat/600,Math.max(ac.currentTime,when))
+}
+function queueBar(r,at,long){
+ queueCue(r,at);queueCue(r,at+beat)
+ if(long)queueCue(r,at+2*beat,true)
+}
+function queueMusic(r,base,count){
+ if(!master||!music||muted)return
+ for(let i=0;i<count;i++){
+  const t=r.audioOrigin+(base+i*beat)/1000
+  if(t<nextMusic-.001)continue
+  if(t>=ac.currentTime-.025)musicBeats(1,Math.max(ac.currentTime,t))
+  else stepMusic++
+  nextMusic=t+beat/1000
+ }
+}
 function duelRhythm(r,type,next,len){
- const now=performance.now()
- if(!r.clock||now-r.clock>beat*.75)r.clock=now
- const base=r.clock, audioNow=ac?.currentTime||0
- function cue(at,long=false){
-  if(at<=r.queuedUntil+.5)return
-  if(master&&!muted)playWhistle((long?1.1:.15)*beat/600,Math.max(audioNow,audioNow+(at-now)/1000))
-  r.queuedUntil=at
+ const now=performance.now(),base=r.clock||now,boundary=base+len*beat
+ r.cues??=new Set()
+ r.audioOrigin??=(ac?.currentTime||0)-now/1000
+ for(const k of r.cues)if(k<base-2*beat)r.cues.delete(k)
+ endTime=r.clock=boundary
+ if(['direct','rps','hoi'].includes(r.step)){
+  stage.querySelectorAll('.bar>div,.strip>div').forEach(el=>el.style.animationDuration=Math.max(0,endTime-now)+'ms')
  }
- const input=['direct','rps','hoi'].includes(r.step)
- const resultNext=['hoi','timeout','penalty'].includes(r.step)
- const boundary=base+len*beat
- endTime=boundary
- if(input){
-  // Keep the visible countdown and decision on the same beat.
-  stage.querySelectorAll('.bar>div,.strip>div').forEach(el=>el.style.animationDuration=(endTime-now)+'ms')
+ queueCue(r,base,type==='long')
+ if(type==='pair'||type==='finish')queueCue(r,base+beat)
+ if(type==='finish')queueCue(r,base+2*beat,true)
+ // Pre-book shared beats before waiting for the peer. The fourth beat of
+ // "hoi" depends on the revealed directions, so leave that one undecided.
+ if(['hoi','timeout','penalty'].includes(r.step))queueBar(r,boundary,true)
+ else if(r.step==='show'||(r.step==='intro'&&type==='long'))queueBar(r,boundary,false)
+ else if(type!=='finish'){
+  queueCue(r,boundary,r.step==='rps'||r.step==='intro')
+  if(r.step==='rps'||r.step==='direct')queueBar(r,boundary+2*beat,false)
  }
- r.clock=boundary
- cue(base,type==='long')
- if(type==='pair'||type==='finish')cue(base+beat)
- if(type==='finish')cue(base+2*beat,true)
- if(resultNext){
-  cue(boundary)
-  cue(boundary+beat)
-  cue(boundary+2*beat,true)
- }else if(type!=='finish'){
-  // Both the normal next phrase and a foul result begin on this beat.
-  cue(boundary,r.step==='rps'||(r.step==='intro'&&type==='pair'))
- }
- if(!nextMusic)nextMusic=audioNow
- background()
- later(Math.max(0,endTime-performance.now()),next)
+ // Anchor accompaniment to the same Web Audio clock as the whistle.
+ // Look ahead two beats across network boundaries, stopping at tempo changes.
+ queueMusic(r,base,type==='finish'?len:len+2)
+ later(Math.max(0,boundary-performance.now()),next)
 }
 function rhythm(type,next){
 let len={short:1,pair:2,long:2,finish:4}[type]
@@ -1128,21 +1197,21 @@ function topbar(){
  if(['home','levels','first','choose','tie','win','loss','foulLoss','end','free'].includes(phase))rim()
  background()
  if(phase==='levels'){
-  header.innerHTML='<button class="backGame" data-do="home">ゲーム選択に戻る</button>'+musicButton()+btn(muted?'mute':'sound',muted?'音をオン':'音をオフ')+btn('cup','実績')
+  header.innerHTML='<button class="backGame" data-do="home">ゲーム選択に戻る</button>'+'<button data-do="soundSettings" aria-label="音の設定">'+icon(muted?'mute':'sound')+'</button>'+btn('cup','実績')
   return
  }
  if(phase==='home'){
-  header.innerHTML='<button data-do="tempo" id="tempo">'+bpm+' BPM</button>'+musicButton()+btn(muted?'mute':'sound',muted?'音をオン':'音をオフ')+btn('cup','実績')
+  header.innerHTML='<button data-do="tempo" id="tempo">'+bpm+' BPM</button>'
   return
  }
  header.innerHTML='<span style="font-size:4.4cqw">'+(currentLevel===FREE?'':score+'勝中'+(currentLevel===ENDLESS?'　'+Math.round(60000/beat)+' BPM':''))+'</span>'+btn('pause','一時停止')
 }
 function home(dir=0){
-stop();pointer=null;beat=60000/bpm;phase='home';topbar();page=(page+dir+games.length)%games.length
+stop();pointer=null;beat=60000/bpm;phase='home';resetMusic();topbar();page=(page+dir+games.length)%games.length
 const g=games[page]
 stage.innerHTML=`<h1>ゲーム選択</h1><button id="card" style="--shift:${dir*10}%" class="${g?'':'soon'}" data-do="${g?'game':'next'}" aria-label="${g?.title||'準備中・次へ'}">${g?g.art()+'<span class="play">'+icon('play')+'Play</span>':'<span><b>？</b></span>'}</button>`+btn('prev','前のゲーム','nav prev')+btn('next','次のゲーム','nav next')+'<div class="dots">'+games.map((_,i)=>'<i class="'+(i===page?'on':'')+'"></i>').join('')+'</div>'}
 const rankingButton='<button class="sub" data-do="world">ランキング</button>'
-function records(){overlay('<h3>実績</h3>'+[['挑戦回数',stats.plays+' 回'],['ステージクリア',stats.clears+' 回'],['ビンタ成功',stats.hits+' 回'],['通常の最高記録',stats.best+' 勝'],['エンドレス最高',stats.endlessBest+' 勝']].map(([k,v])=>'<div class="row">'+k+'<strong>'+v+'</strong></div>').join('')+rankingButton+'<button class="primary" data-do="close">とじる</button>')}
+function records(){overlay('<h3>実績</h3>'+[['プレイ数',stats.plays+' 回'],['ビンタ回数',stats.slaps+' 回'],['エンドレス最高',stats.endlessBest+' 勝']].map(([k,v])=>'<div class="row">'+k+'<strong>'+v+'</strong></div>').join('')+rankingButton+'<button class="primary" data-do="close">とじる</button>')}
 function hand(i,me=false,a=0,big=false){
  const point=i===3
  let key,style='',cl='hand'
@@ -1248,6 +1317,7 @@ function recoverFace(dir,ms=440){
  job.hitDir=dir
 }
 function playSlap(dir){
+ countSlap()
  if(currentLevel<FREE)stageSlaps++
  sound(false,true)
  if(phase==='free'){
@@ -1280,7 +1350,7 @@ function resolveSlaps(){
  if(lateInput&&finalLook!==target)return lose('ビンタが遅かった')
  if(finalLook<0)return lose('ビンタで方向を正してやろう')
  if(finalLook!==target)return lose('ビンタの方向を間違えた')
- stats.hits++;save()
+ 
  reason='相手の向きを正した'
  go('win')
 }
@@ -1343,8 +1413,8 @@ case 'win':
    stats.endlessBest=Math.max(score,stats.endlessBest||0)
    beat=60000/endlessSpeed(score);save();syncBest();go('first');return
   }
-  stats.best=Math.max(score,stats.best)
-  if(score===winGoal()){stats.clears++;clearLevel(currentLevel)}
+  
+  if(score===winGoal()){clearLevel(currentLevel)}
   save();go(score===winGoal()?'end':'first')
  })
  break
@@ -1405,7 +1475,7 @@ function move(e){
  swipe=dir
  if(phase==='slap'&&performance.now()>=endTime){
   // A delayed timer must never turn an expired input into a valid correction.
-  lateInput=true
+  lateInput=true;countSlap()
   recoverFace(dir)
   if(currentLevel<FREE)stageSlaps++
   sound(false,true)
@@ -1449,7 +1519,7 @@ case 'tempo':settings();break
 case 'mix':mixer();break
 case 'tryWhistle':if(!muted)preview();break
 case 'trySlap':silence();sound(false,true);break
-case 'mixReset':for(const key of Object.keys(tracks))setVolume(key,100);mixer();break
+case 'mixReset':for(const key of Object.keys(tracks))setVolume(key,defaults[key]);mixer();break
 case 'mixBack':silence();$('#sheet').remove();settings();break
 case 'minus':debugTempo(bpm-1);break
 case 'plus':debugTempo(bpm+1);break
@@ -1475,11 +1545,12 @@ case 'level':launch(Number(b.dataset.index));break
 case 'pause':pause();break
 case 'resume':resume();break
 case 'start':launch(currentLevel);break
+case 'soundSettings':soundSettings();break
 case 'music':
  music=!music;resetMusic()
  try{localStorage.hoiMusic=music?'1':'0'}catch{}
- topbar();break
-case 'sound':case 'mute':muted=!muted;resetMusic();audio();save();topbar();if(!muted)buttonSound();break}}
+ topbar();soundSettings();break
+case 'allMute':muted=!muted;resetMusic();audio();save();topbar();soundSettings();if(!muted)buttonSound();break}}
 home()
 
 
