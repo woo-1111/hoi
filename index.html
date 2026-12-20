@@ -42,8 +42,10 @@ h2.impact-0{font-size:min(7.2cqw,4.2cqh);transform:translate(-50%,36%) rotate(19
 .key{position:absolute;translate:-50% -50%;width:min(29cqw,17.2cqh);aspect-ratio:1;border-radius:2cqw;font-size:min(4.3cqw,2.6cqh)}
 .key:active{translate:-50% -47%}.key svg{width:74%}.key.rps{padding-bottom:2%;line-height:1.05}
 .key:not(.rps){overflow:hidden}
-.key .pointIcon{width:100%;overflow:hidden}
-.key .faceIcon{width:92%}
+.key.faceKey{line-height:1}
+.key.faceKey .faceIcon{position:absolute;top:0;width:76%;left:12%}
+.key.faceKey span{position:absolute;bottom:6%;width:100%;text-align:center}
+.key.faceKey.atAim{border:3px solid #d93032}
 .key.chosen{background:var(--y);scale:1.04;border-width:3px}
 .bar{position:absolute;left:12%;width:76%;height:2.3cqh;top:55%;border:3px solid;border-radius:20px;overflow:hidden;background:white}
 .bar div{background:var(--r);height:100%;transform-origin:left}
@@ -412,7 +414,6 @@ function receive(r,m){
   if(m.n===r.n&&m.active){
    if(r.step==='hoi')r.remoteHit=m.v
    if(m.foul)r.remoteFoul=true
-   if(!m.foul)showCorrection(r,m.v)
   }
   r.gotHit=true;showHit(m.v,true)
   return
@@ -476,7 +477,7 @@ function ask(r,step,tie=false){
  if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys(false,-1,r.attack?'point':'face'))
  if(step==='hoi'){
   r.gotHit=false;const {aim,look,attack}=r
-  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
+  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look,'face',aim)),'',attack?look:-1)
  }
  replayEarly(r)
  rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>sealInput(r))
@@ -501,14 +502,19 @@ function netPick(r,i){
  stage.querySelectorAll('.key').forEach(k=>k.classList.toggle('chosen',+k.dataset.key===i))
  if(r.step==='direct'&&!r.attack)r.send({type:'look',v:i,n:r.n})
 }
-// Keep the original look for scoring. Only the last valid slap changes the feedback.
+// Slap feedback is visual only. Leave the submitted look and the scoring rules intact.
 function showCorrection(r,dir){
- if(r.step!=='hoi'||r.attack||r.preview||r.look===r.aim||r.foul||r.remoteFoul)return
+ if(r.attack||r.preview)return
  const pad=stage.querySelector('.pad')
  if(!pad)return
- const corrected=dir===r.aim
- stage.dataset.holdArm=corrected
- pad.outerHTML=keys(false,corrected?dir:r.look,corrected?'hit':'face')
+ if(r.step==='direct'||(r.step==='penalty'&&r.penaltySource==='direct')){
+  // The other player's aim is still hidden during selection.
+  pad.outerHTML=keys(false,-1,'face',-1,dir,r.value)
+ }else if(r.step==='hoi'||r.step==='timeout'&&pad.querySelector('.faceKey')){
+  const aim=r.step==='hoi'?r.aim:-1
+  stage.dataset.holdArm=r.step==='hoi'&&r.look!==aim&&dir===aim&&!r.foul&&!r.remoteFoul
+  pad.outerHTML=keys(false,dir,'face',aim,dir)
+ }
 }
 function showHit(dir,received){
  sound(false,true)
@@ -521,6 +527,7 @@ function showHit(dir,received){
   return
  }
  if(!face.innerHTML.includes('impactImage')&&!face.innerHTML.includes('#art-surprised')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
+ showCorrection(room,dir)
  stage.dataset.struck=true
  incomingSlap(dir,false)
 }
@@ -573,7 +580,7 @@ function timeoutReveal(r,a,b,s){
   scene(r.tie?'しょ!!':'ぽい!!',(b<0?'':hand(b,false,0,true))+(a<0?'':hand(a,true,0,true)))
  }else{
   const aim=r.attack?a:b,look=r.attack?b:a
-  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1)
+  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look,'face',aim):''),'',r.attack?look:-1)
  }
  rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,s==='rps'?'noHand':'noDirection'))
 }
@@ -585,7 +592,7 @@ const pointReasons={
  wrong:["ビンタの方向を間違えた","","相手が間違えてビンタした"],
  early:["ビンタが早すぎた","","相手はビンタが早すぎた"],
  foul:["不用意にビンタをしてはならない","叩き合わないでください","相手が不用意なビンタをした"],
- corrected:["相手の指と同じ方向を向かされた","","相手の向きを正した"]
+ corrected:[dir=>dirs[dir]+"に向かされた","","相手の向きを正した"]
 }
 function outcome(r,b,foul){
  if(r.foul||foul){
@@ -599,9 +606,11 @@ function outcome(r,b,foul){
  return [(why==='matched'||why==='corrected')===r.attack?1:-1,why]
 }
 function renderPoint(r,delta,why){
+ const reason=pointReasons[why][delta+1]
+ const narration=typeof reason==='function'?reason(r.aim):reason
  rim()
  const struck=why==='early'||why==='foul'?r.foul:why==='corrected'?delta>0:why==='wrong'&&delta<0
- scene(delta===0?'引き分け':delta>0?'勝利':'敗北','<div class="pointReason">'+pointReasons[why][delta+1]+'</div>',struck?'surprised':delta<0?'laugh':delta>0?'normalLoss':'')
+ scene(delta===0?'引き分け':delta>0?'勝利':'敗北','<div class="pointReason">'+narration+'</div>',struck?'surprised':delta<0?'laugh':delta>0?'normalLoss':'')
 }
 function finishInput(r){
  if(!r.sent||!r.inbox.has(r.n))return
@@ -1150,15 +1159,11 @@ function hand(i,me=false,a=0,big=false){
  return '<div class="'+cl+'" style="'+style+'">'+svg(point&&!me?'0 0 1700 1500':'0 0 1000 '+height,sprite(key))+'</div>'
 }
 function directionIcon(kind,i){
- if(kind==='point'){
-  // Crop the sleeve at the wrist and reuse the in-game left hand for down.
-  const finger=sprite(['up','right','left','left'][i])
-  return svg('-75 -75 1150 1150',i===2?group('rotate(-90 500 500)',finger):finger,'class="pointIcon"')
- }
- return svg('-110 -110 220 220',head(kind==='hit'?'hit':'',i),'class="faceIcon"')
+ if(kind==='point')return svg('0 0 100 100',group('rotate('+90*i+' 50 50)',path('M50 12L86 50H63V88H37V50H14Z',K)))
+ return svg('-110 -110 220 220',head(kind==='hit'?'hit':'',i),'class="faceIcon"')+'<span>'+dirs[i]+'</span>'
 }
-function keys(rps=false,only=-1,kind='face'){
-return '<div class="pad">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button data-key="${i}" class="key ${rps?'rps':''} ${only===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:directionIcon(kind,i)}</button>`).join('')+'</div>'}
+function keys(rps=false,only=-1,kind='face',aim=-1,hit=-1,selected=only){
+return '<div class="pad">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button data-key="${i}" class="key ${rps?'rps':kind==='face'?'faceKey'+(aim===i?' atAim':''):''} ${selected===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:directionIcon(hit===i?'hit':kind,i)}</button>`).join('')+'</div>'}
 const bar=(large=false,p=1)=>'<div class="'+(large?'bar':'strip')+'"><div style="'+(p===1?'animation:drain '+beat*2+'ms linear forwards':'transform:scaleX('+p+')')+'"></div></div>'
 // Give the moving hand its own full drawing area without changing the face or hit target.
 function impactImage(dir){
@@ -1315,7 +1320,7 @@ if(attack){
 return go(target===look?'matched':'slap')
 }else{
 look=(target+offset)%4
-scene('ほい!!',hand(3,false,look)+keys(false,target))
+scene('ほい!!',hand(3,false,look)+keys(false,target,'face',look))
 reason='相手の指した方向を向いた';long(target===look?'loss':'safe')}
 break
 case 'safe':
