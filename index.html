@@ -135,13 +135,15 @@ header .duelPoints{font-size:4.4cqw;letter-spacing:0}
 header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;padding:1.6cqw 3cqw}
 header small{font-size:3.5cqw}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash .48s both}
-.preparing{position:absolute;right:5%;bottom:4%;font-size:4cqw}
-.incoming svg{position:absolute;left:22%;top:44%;width:56%;height:auto;aspect-ratio:1000/1040;overflow:visible;transform-origin:center;animation:rush .4s ease-out both}
+.preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
+.pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
+.incoming svg{position:absolute;left:22%;top:44%;width:56%;height:auto;aspect-ratio:1000/1040;overflow:visible;transform-origin:center;animation:rush .45s cubic-bezier(.25,.65,.45,1) both}
 @keyframes rush{
  0%{transform:translate(var(--dx),calc(-50% + var(--dy))) rotate(var(--tilt)) scale(.4);opacity:.12}
- 32%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
- 48%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.28);opacity:1}
- 100%{transform:translate(calc(-.4 * var(--dx)),calc(-50% - .4 * var(--dy))) rotate(0deg) scale(1.65);opacity:0}
+ 30%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
+ 46%{transform:translate(calc(-.22 * var(--dx)),calc(-50% - .22 * var(--dy))) rotate(var(--tilt)) scale(1.28);opacity:1}
+ 73%{transform:translate(calc(-.90 * var(--dx)),calc(-50% - .90 * var(--dy))) rotate(calc(.55 * var(--tilt))) scale(1.47);opacity:.75}
+ 100%{transform:translate(calc(-1.48 * var(--dx)),calc(-50% - 1.48 * var(--dy))) rotate(0deg) scale(1.65);opacity:0}
 }
 @keyframes flash{0%,100%{box-shadow:none}35%{box-shadow:inset 0 0 10cqw 2cqw #ef4242ad}}
 #worldList{max-height:39cqh;overflow:auto;touch-action:pan-y}
@@ -324,7 +326,7 @@ function connectRoom(host){
  function ready(){
   if(room!==r)return
   const ping=()=>{
-   if(Date.now()-r.last>(r.peer?12000:host?600000:12000))return leaveRoom(r.peer?'通信が途切れました':host?'待機時間が終了しました':'ルームが見つかりません')
+   if(Date.now()-r.last>(r.peer?12000:host?600000:12000))return leaveRoom(r.peer?'相手が切断しました':host?'待機時間が終了しました':'ルームが見つかりません')
    if(!r.peer&&!host)r.send({type:'hello'})
    if(r.peer)r.send({type:'ping'})
   }
@@ -358,6 +360,7 @@ function connectRoom(host){
  }
  }catch{fail()}
 }
+globalThis.addEventListener?.('pagehide',()=>room?.send?.({type:'bye'}))
 function receive(r,m){
  if(room!==r||!m||typeof m.from!=='string'||m.from===r.id||(m.to&&m.to!==r.id))return
  if(m.type==='hello'&&r.host){
@@ -369,7 +372,7 @@ function receive(r,m){
  }else if(m.type==='full'&&m.recipient===r.id&&!r.peer)return leaveRoom('このルームは満員です')
  if(m.from!==r.peer)return
  r.last=Date.now()
- if(m.type==='bye')return leaveRoom('相手が退出しました')
+ if(m.type==='bye')return leaveRoom('相手が切断しました')
  if(m.type==='again'&&m.n===r.n&&(r.step==='result'||(r.step==='point'&&Math.max(r.me,r.them)>=r.rules.goal))){
   r.peerReady=true
   if(r.step==='result')resultRoom(r)
@@ -393,7 +396,7 @@ function receive(r,m){
   if(!r.inbox.has(m.n))r.inbox.set(m.n,m)
   if(m.n===r.n)finishInput(r)
  }else if(m.n===r.n&&m.v>=0){
-  if(m.type==='look'&&r.step==='direct'&&r.attack)faceDirection(m.v)
+  if(m.type==='look'&&r.step==='direct'&&r.attack&&!r.foul)faceDirection(m.v)
 
  }
 }
@@ -464,7 +467,7 @@ function sealInput(r){
  }
  stage.querySelectorAll('.key').forEach(k=>k.disabled=true)
  r.send({type:'final',n:r.n,v:r.value,foul:r.foul})
- r.limit=setTimeout(()=>{if(room===r)leaveRoom('相手の入力を受信できませんでした')},8000)
+ r.limit=setTimeout(()=>{if(room===r)leaveRoom('相手が切断しました')},8000)
  finishInput(r)
 }
 function netPick(r,i){
@@ -475,7 +478,6 @@ function netPick(r,i){
 }
 function showHit(dir,received){
  sound(false,true)
- box.querySelectorAll('.incoming').forEach(h=>h.remove())
  stage.querySelectorAll('.hand').forEach(h=>h.remove())
  const face=stage.querySelector('.face')
  if(!received){
@@ -483,10 +485,16 @@ function showHit(dir,received){
   if(!['point','timeout'].includes(room.step)&&!room.preview)impactTitle(dir)
   return
  }
- face.innerHTML=svg('-110 -110 220 220',head())
+ box.querySelectorAll('.incoming').forEach(h=>h.remove())
+ if(!face.innerHTML.includes('impactImage')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
  const [x,y,angle,side]=[[0,1,60,'back'],[-1,0,-15,'palm'],[0,-1,60,'palm'],[1,0,15,'back']][dir]
  // Start beneath the PNG's open wrist, with the same stroke width as the outline.
- const arm=path(side==='palm'?'M264 901 Q300 955 298 1040 L160 4700 H690 L552 1040 Q550 955 595 901':'M257 901 Q300 958 298 1040 L160 4700 H690 L552 1040 Q550 958 584 901','white','#000',43)
+ // Mirror the outgoing wrist bend, cancelling the palm rotation for the arm.
+ const wrist=side==='palm'?430:420
+ const vertical=group('translate('+wrist+' 916) rotate(-60)',path(dir===0?
+  'M-85 -145 Q-415 -70 -330 1160 L-230 4700 H410 L120 1160 Q-35 65 85 145':
+  'M-85 -145 Q-830 250 -790 1660 L-880 4700 H-230 L-340 1660 Q-375 490 85 145','white','#000',43))
+ const arm=y?vertical:path(side==='palm'?'M264 901 Q300 955 298 1040 L160 4700 H690 L552 1040 Q550 955 595 901':'M257 901 Q300 958 298 1040 L160 4700 H690 L552 1040 Q550 958 584 901','white','#000',43)
  const art=svg('0 0 1000 1040',arm+sprite(side))
  box.insertAdjacentHTML('beforeend','<div class="incoming" style="--dx:'+x*100+'%;--dy:'+y*100+'%;--tilt:'+angle+'deg">'+art+'</div>')
  const palm=box.querySelector('.incoming')
@@ -512,18 +520,33 @@ function timeoutReveal(r,a,b,s){
   const aim=r.attack?a:b,look=r.attack?b:a
   scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1)
  }
- rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,'時間切れ'))
+ rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,s==='rps'?'noHand':'noDirection'))
+}
+const pointReasons={
+ noHand:['出さなきゃ負けよ？','互いに手を出さなかった','相手は手が出せなかった'],
+ noDirection:['正面は選択肢にない','互いに何もしなかった','相手が正面を向いていた'],
+ matched:['相手の指と同じ方向を向いた','','自分の指と同じ方向を向いた'],
+ missed:['ビンタで方向を正してやろう','','ビンタされなかった'],
+ wrong:['ビンタの方向を間違えた','','相手はビンタの方向を間違えた'],
+ early:['ビンタが早すぎた','','相手のビンタが早すぎた'],
+ foul:['不用意にビンタをしてはならない','不用意にビンタし合った','不用意にビンタをされた'],
+ corrected:['相手の指と同じ方向を向いた','','ビンタ成功']
 }
 function outcome(r,b,foul){
- if(r.foul||foul)return [r.foul&&foul?0:r.foul?-1:1,'反則']
+ if(r.foul||foul){
+  const delta=r.foul&&foul?0:r.foul?-1:1
+  const at=r.step==='penalty'?r.penaltySource:r.step
+  const early=delta!==0&&(at==='direct'||(at==='show'&&!r.wasTie))&&(delta<0?r.attack:!r.attack)
+  return [delta,early?'early':'foul']
+ }
  const hit=r.attack?r.value:b
- const won=r.aim===r.look||hit===r.aim
- return [won===r.attack?1:-1,hit>=0?(r.attack?'ビンタした':'ビンタされた'):'']
+ const why=r.aim===r.look?'matched':hit===r.aim?'corrected':hit<0?'missed':'wrong'
+ return [(why==='matched'||why==='corrected')===r.attack?1:-1,why]
 }
 function renderPoint(r,delta,why){
  rim()
- const hit=why==='ビンタした'||(why==='反則'&&r.foul)
- scene(delta===0?'引き分け':delta>0?'勝利':'敗北','',hit?'surprised':why==='ビンタされた'||r.gotHit||delta>=0?'':'laugh')
+ const struck=why==='early'||why==='foul'?r.foul:why==='corrected'?delta>0:why==='wrong'&&delta<0
+ scene(delta===0?'引き分け':delta>0?'勝利':'敗北','<div class="pointReason">'+pointReasons[why][delta+1]+'</div>',struck?'surprised':delta<0?'laugh':'')
 }
 function finishInput(r){
  if(!r.sent||!r.inbox.has(r.n))return
@@ -534,7 +557,7 @@ function finishInput(r){
  if(other.foul)r.remoteFoul=true
  if(r.foul||r.remoteFoul){
   if(s==='rps'||s==='direct'){
-   beginInput(r,'penalty')
+   r.penaltySource=s;beginInput(r,'penalty')
    replayEarly(r)
    return rhythm('long',()=>sealInput(r))
   }
@@ -753,6 +776,18 @@ function background(){
 function musicButton(){
  const label=music?'BGMをオフ':'BGMをオン'
  return '<button data-do="music" aria-label="'+label+'" title="'+label+'">'+svg('0 0 40 40',path('M13 29V10L33 5V24M13 16L33 11','none',K,3)+circle(8,29,6)+circle(28,24,6)+(music?'':path('M4 4L36 36','none','white',7)+path('M4 4L36 36','none',K,3)))+'</button>'
+}
+const buttonMP3='//uQZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAArAAAVcQAfHygoLS0zMzM4OD09QkJCSEhNTVJSUldXXV1iYmJnZ2xscnJyd3d8fIGBgYeHjIyRkZGWlpycoaGhpqarq7Gxsba2u7vAwMDGxsvL0NDQ1dXb2+Dg4OXl6urw8PD19fr6//8AAAAoTEFNRTMuMTAwBKUAAAAALf4AADUgJATYTQABuAAAFXGzcgGFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//uwZAAAANAAUv0AAAgAAA0goAABEWjVW/msAAAAADSDAAAAAAhlEQMkvgAAOCAjKROOB+cJlz/B/l3/yhyGkAAEUAwgsDp8Pi8SBgABPJNFUyEqSFRtLxoGYgYaTMCiwUfgwAX4Ek6IBEIa+5zDF4oSRwiGSODftIQkw1Ln+Wi6r8P333KfV+akpy71yGuRSXyuacp3u8///5fDlj6eNvtch6Syqv////L5ZSSyH7f2atLKfxrf////UpLGeedIcbEVvg+aQH1HFYkQAAJmf8AAAC9Mw7AMpYCl6WxLkpfGC0dcAOObaZfmxTCWJCz1ULMUkSLZIkUoIoCEgLOS9egNhpH0Di2MJepMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVnQJg+9VMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVX/+0Bk1APxghHSf2UgCgAADSDgAAEB+CEvAAWCIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTgD/AiCEuAAWIIAAANIAAAAQAAAf4AAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAf4AAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwLjFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDAuMVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMC4xVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xBk3Y/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7EGTdj/AAAGkAAAAIAAANIAAAAQAAAaQAAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQZN2P8AAAaQAAAAgAAA0gAAABAAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU='
+let buttonLoading,buttonBuffer
+function buttonSound(){
+ if(muted||!master||!ac.decodeAudioData)return
+ const play=buffer=>{
+  if(!buffer||muted)return
+  const src=ac.createBufferSource();src.buffer=buffer;src.connect(master);src.start()
+ }
+ if(buttonBuffer)return play(buttonBuffer)
+ buttonLoading??=ac.decodeAudioData(Uint8Array.from(atob(buttonMP3),c=>c.charCodeAt(0)).buffer).then(buf=>buttonBuffer=buf).catch(()=>null)
+ buttonLoading.then(play)
 }
 function audio(){
 try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.connect(ac.destination)}
@@ -1170,7 +1205,7 @@ box.onpointerdown=e=>{
 if(!e.isPrimary||paused)return
 audio()
 let k=e.target.closest('[data-key]')
-if(k&&!paused){select(+k.dataset.key);return}
+if(k&&!paused){buttonSound();select(+k.dataset.key);return}
 if($('#sheet'))return
 if(phase==='home'&&!header.contains(e.target)||(phase!=='home'&&phase!=='end')&&e.target.closest('.face')){
 pointer={x:e.clientX,y:e.clientY,id:e.pointerId,phase,last:-1}
@@ -1225,6 +1260,11 @@ box.onpointerup=e=>{move(e);release(e)}
 box.onpointercancel=release
 box.onlostpointercapture=release
 box.oncontextmenu=e=>e.preventDefault()
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b||b.disabled||!box.contains(b)||performance.now()<suppress||(b.dataset.key!==undefined&&e.detail!==0))return
+ audio();buttonSound()
+},true)
 box.onclick=e=>{
 let b=e.target.closest('button');if(!b||performance.now()<suppress)return
 audio()
@@ -1273,7 +1313,7 @@ case 'music':
  music=!music;resetMusic()
  try{localStorage.hoiMusic=music?'1':'0'}catch{}
  topbar();break
-case 'sound':case 'mute':muted=!muted;resetMusic();audio();save();topbar();if(!muted)sound();break}}
+case 'sound':case 'mute':muted=!muted;resetMusic();audio();save();topbar();if(!muted)buttonSound();break}}
 home()
 
 
