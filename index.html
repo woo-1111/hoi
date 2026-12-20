@@ -120,7 +120,11 @@ body:is([data-rps="win"],[data-rps="lose"])::after{content:"";position:fixed;ins
 .net input,.net select{color:inherit;font:inherit;background:white;border:1.5px solid;border-radius:1.6cqw;padding:2cqw;text-align:center;touch-action:auto;user-select:text;-webkit-user-select:text;max-width:100%;min-height:10cqw;font-size:max(16px,3.8cqw)}
 .net button{font-size:4.6cqw;min-height:11cqw;margin-top:3cqw}
 .netRow,.join{display:flex;justify-content:space-between;align-items:center;gap:2cqw;font-size:4.3cqw;padding:3cqw 0}
-.netRow select,.netRow input,.join input{width:55%}
+.join input{width:55%}
+.picker{display:grid;grid-template-columns:11cqw 1fr 11cqw;width:49cqw;align-items:center;font-size:4cqw}
+.net .picker button{margin:0;border-radius:50%;font-size:5cqw}
+#rate{font-size:5.3cqw;width:49cqw;font-variant-numeric:tabular-nums}
+#meter{touch-action:pan-y}
 .join{margin-top:6cqw;border-top:1px solid #bbb;padding:6cqw 0 0}
 #code,.roomCode{letter-spacing:.09em;text-transform:uppercase;font-family:monospace;user-select:text;-webkit-user-select:text}
 .roomCode{font-size:8cqw}
@@ -130,7 +134,10 @@ body:is([data-rps="win"],[data-rps="lose"])::after{content:"";position:fixed;ins
 header .duelPoints{font-size:4.4cqw;letter-spacing:0}
 header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;padding:1.6cqw 3cqw}
 header small{font-size:3.5cqw}
-.gotHit{position:absolute;top:55%;left:50%;translate:-50%;background:white;border:2px solid;border-radius:2cqw;padding:2cqw;font-size:5cqw;white-space:nowrap;z-index:5}
+.incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash .48s both}
+.incoming svg{position:absolute;left:22%;top:28%;width:56%;animation:rush .36s both}
+@keyframes rush{0%{transform:translate(var(--dx),var(--dy)) rotate(var(--tilt)) scale(.4)}38%{transform:scale(1.28) rotate(var(--tilt))}100%{transform:translate(calc(-.4 * var(--dx)),calc(-.4 * var(--dy))) scale(1.65);opacity:0}}
+@keyframes flash{0%,100%{box-shadow:none}35%{box-shadow:inset 0 0 10cqw 2cqw #ef4242ad}}
 #worldList{max-height:39cqh;overflow:auto;touch-action:pan-y}
 #worldList *{touch-action:pan-y}
 #postScore p{margin-top:4cqw}
@@ -269,12 +276,28 @@ function lobby(){
  netBtn('create','ルームを作る','primary')+'<div class="join"><label for="code">ルームコード</label><input id="code" autocomplete="off" maxlength="8" placeholder="8文字" autocapitalize="characters" spellcheck="false"></div>'+netBtn('join','ルームに入る')+'<div id="warning"></div>'+exitRoom)
 }
 function setupRoom(){
- netModal('ルール設定','<div class="netRow">速さ<select id="mode"><option value="fixed">固定</option><option value="rise">エスカレート</option></select></div><label class="netRow"><span id="bpmLabel">BPM</span><input id="rate" type="number" min="100" max="300" value="150" inputmode="numeric"></label><input id="meter" type="range" min="100" max="300" value="150" aria-label="BPM"><p id="range">100 ～ 300 BPM</p><label class="netRow">勝利条件<select id="goal">'+Array.from({length:10},(_,i)=>'<option value="'+(i+1)+'" '+(i===2?'selected':'')+'>'+(i+1)+'勝先取</option>').join('')+'</select></label><div id="warning"></div>'+netBtn('host','このルールで作成','primary')+backLobby)
- $('#mode').onchange=()=>{const rise=$('#mode').value==='rise';$('#bpmLabel').textContent=rise?'初期BPM':'BPM';$('#range').textContent=rise?'1勝ごとに＋10　上限300 BPM':'100 ～ 300 BPM'}
+ function picker(label,id){
+  return '<div class="netRow">'+label+'<div class="picker"><button aria-label="'+label+'を戻す" id="'+id+'Prev">◁</button><output aria-live="polite" id="'+id+'"></output><button aria-label="'+label+'を進める" id="'+id+'Next">▷</button></div></div>'
+ }
+ netModal('ルール設定',picker('速さ','mode')+'<label for="meter" class="netRow"><span id="bpmLabel">BPM</span><output id="rate">150</output></label><input id="meter" type="range" min="100" max="300" step="10" value="150" aria-label="BPM"><p id="range">100 ～ 300 BPM</p>'+picker('勝利条件','goal')+'<div id="warning"></div>'+netBtn('host','このルールで作成','primary')+backLobby)
+ function cycle(id,count,index,render){
+  const change=step=>{
+   index=(index+step+count)%count
+   $('#'+id).value=render(index)
+  }
+  $('#'+id+'Prev').onclick=()=>change(-1)
+  $('#'+id+'Next').onclick=()=>change(1)
+  change(0)
+ }
+ cycle('mode',2,0,rise=>{
+  $('#bpmLabel').textContent=rise?'初期BPM':'BPM'
+  $('#range').textContent=rise?'1勝ごとに＋10　上限300 BPM':'100 ～ 300 BPM'
+  return rise?'エスカレート':'固定'
+ })
+ cycle('goal',10,2,i=>(i+1)+'勝先取')
  $('#meter').oninput=e=>$('#rate').value=e.target.value
- $('#rate').oninput=e=>$('#meter').value=e.target.value
 }
-function validRules(x){return x&&Number.isInteger(x.rate)&&x.rate>=100&&x.rate<=300&&Number.isInteger(x.goal)&&x.goal>=1&&x.goal<=10&&typeof x.rise==='boolean'}
+function validRules(x){return x&&Number.isInteger(x.rate)&&x.rate>=100&&x.rate<=300&&x.rate%10===0&&Number.isInteger(x.goal)&&x.goal>=1&&x.goal<=10&&typeof x.rise==='boolean'}
 function ruleText(x){return (x.rise?'エスカレート　初期':'固定　')+x.rate+' BPM<br>'+x.goal+'勝先取'}
 async function copyRoomCode(b){
  try{await navigator.clipboard.writeText(room.code);b.textContent='コピーしました'}
@@ -284,9 +307,9 @@ function waiting(r){
  netModal('対戦ルーム','<p>ルームコード</p><strong class="roomCode">'+r.code+'</strong>'+netBtn('copyCode','コードをコピー','copyCode')+'<p>'+(r.rules?ruleText(r.rules):'接続中…')+'</p><p id="wait">'+(!r.peer?(r.host?'相手の参加を待っています':'ルームを探しています'):r.host?'相手が参加しました':'作成者の開始を待っています')+'</p>'+(r.host&&r.peer?netBtn('begin','対戦開始','primary'):'')+exitRoom)
 }
 function connectRoom(host){
- const rules=host?{rate:+$('#rate').value,goal:+$('#goal').value,rise:$('#mode').value==='rise'}:null
+ const rules=host?{rate:+$('#rate').value,goal:parseInt($('#goal').value,10),rise:$('#mode').value==='エスカレート'}:null
  const code=host?netID().slice(0,8).toUpperCase():$('#code').value.trim().toUpperCase()
- if(host&&!validRules(rules))return $('#warning').textContent='BPMは100〜300の整数で入力してください'
+ if(host&&!validRules(rules))return $('#warning').textContent='BPMは100〜300の10刻みで選んでください'
  if(!/^[A-F0-9]{8}$/.test(code))return $('#warning').textContent='ルームコードを確認してください'
  const r=room={host,rules,code,id:netID(),peer:null,last:Date.now(),n:0,me:0,them:0,step:'wait',inbox:new Map()}
  waiting(r)
@@ -354,12 +377,12 @@ function receive(r,m){
   if(m.n===r.n)finishInput(r)
  }else if(m.n===r.n&&m.v>=0){
   if(m.type==='look'&&r.step==='direct'&&r.attack)faceDirection(m.v)
-  if(m.type==='hit'&&r.step==='hoi'&&!r.attack)showHit(m.v,true)
+  if(m.type==='hit'&&r.step==='hoi'&&!r.attack){r.gotHit=true;showHit(m.v,true)}
  }
 }
 function resultRoom(r,notice=''){
  if(!notice&&r.ready&&r.peerReady)return startMatch(r)
- const status=notice||(r.ready?'相手の返事を待っています':r.peerReady?'相手が再戦を希望しています':'')
+ const status=notice||(r.ready?'相手の選択を待っています':r.peerReady?'相手が再戦を希望しています':'')
  const action=notice||r.ready?'':netBtn('again','再戦','primary')
  netModal(r.me>r.them?'勝利':'敗北','<p>自分 '+r.me+' − '+r.them+' 相手</p>'+(status?'<p>'+status+'</p>':'')+action+netBtn('online','オンラインへ')+exitRoom)
 }
@@ -372,14 +395,14 @@ function rematch(r){
 function startMatch(r){
  // Sequence numbers continue across matches to reject stale messages.
  r.ready=r.peerReady=r.sent=r.foul=false
- r.me=r.them=0;r.inbox.clear()
+ r.me=r.them=0;r.clock=0;r.preCue=false;r.inbox.clear()
  beat=60000/r.rules.rate
  stop();phase='duel';r.step='start';currentLevel=FREE;resetMusic()
  scene('準備')
  later(900,()=>round(r))
 }
 function round(r,tie=false){
- rim();pointer=null;r.step='intro';r.foul=false
+ rim();pointer=null;r.step='intro';r.foul=r.gotHit=false
  const speed=Math.min(300,r.rules.rate+(r.rules.rise?(r.me+r.them)*10:0))
  beat=60000/speed
  header.innerHTML='<span class="duelPoints">自分 '+r.me+' − '+r.them+' 相手</span><small>'+speed+' BPM</small>'+netBtn('leave','退出','quit')
@@ -392,7 +415,7 @@ function ask(r,step,tie=false){
  if(step==='rps')scene(tie?'あいこで':'じゃんけん',hand(0)+hand(0,true)+bar()+keys(true))
  if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys())
  if(step==='hoi'){
-  const {aim,look,attack}=r
+  r.gotHit=false;const {aim,look,attack}=r
   scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
  }
  rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>{
@@ -412,14 +435,17 @@ function netPick(r,i){
 }
 function showHit(dir,received){
  sound(false,true)
- stage.querySelector('.face').innerHTML=impactImage(dir);impactTitle(dir)
+ box.querySelectorAll('.incoming').forEach(h=>h.remove())
  stage.querySelectorAll('.hand').forEach(h=>h.remove())
- stage.querySelector('.gotHit')?.remove()
- if(received){
-  stage.insertAdjacentHTML('beforeend','<strong class="gotHit">ビンタされた！　'+dirs[dir]+'</strong>')
-  stage.animate?.([{transform:'translateX(-2%)'},{transform:'translateX(2%)'},{transform:'none'}],{duration:150})
-  navigator.vibrate?.(60)
- }
+ const face=stage.querySelector('.face')
+ if(!received){face.innerHTML=impactImage(dir);impactTitle(dir);return}
+ face.innerHTML=svg('-110 -110 220 220',head())
+ const [x,y,angle]=[[0,1,12],[-1,0,-32],[0,-1,-12],[1,0,32]][dir]
+ box.insertAdjacentHTML('beforeend','<div class="incoming" style="--dx:'+x*105+'%;--dy:'+y*100+'%;--tilt:'+angle+'deg">'+svg('0 0 1000 1040',sprite('practice'))+'</div>')
+ const palm=box.querySelector('.incoming')
+ setTimeout(()=>palm?.remove(),500)
+ stage.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
+ navigator.vibrate?.(60)
 }
 function netSwipe(r,dir){
  if(r.sent||performance.now()>=endTime||!['rps','direct','hoi','intro','show'].includes(r.step))return
@@ -447,6 +473,7 @@ function finishInput(r){
   return ask(r,'hoi')
  }
  const hit=r.attack?a:b
+ if(!r.attack&&hit>=0&&!r.gotHit){r.gotHit=true;showHit(hit,true)}
  const won=r.aim===r.look||hit===r.aim
  point(r,won===r.attack?1:-1,hit>=0?(r.attack?'ビンタした':'ビンタされた'):'')
 }
@@ -454,31 +481,63 @@ function point(r,delta,why){
  r.step='point';rim()
  if(delta>0)r.me++;if(delta<0)r.them++
  header.querySelector('.duelPoints').textContent='自分 '+r.me+' − '+r.them+' 相手'
- scene(delta===0?'引き分け':delta>0?'勝利':'敗北','',delta>=0||why==='反則'?'surprised':'laugh')
- if(why)stage.insertAdjacentHTML('beforeend','<strong class="gotHit">'+why+'</strong>')
+ const hit=why==='ビンタした'||(why==='反則'&&r.foul)
+ scene(delta===0?'引き分け':delta>0?'勝利':'敗北','',hit?'surprised':why==='ビンタされた'||r.gotHit||delta>=0?'':'laugh')
  rhythm('finish',()=>{
   if(Math.max(r.me,r.them)<r.rules.goal)return round(r)
-  r.step='result'
+  r.step='result';resetMusic()
   resultRoom(r)
  })
 }
 function disconnect(r){
+ if(phase==='duel'){silence();resetMusic()}
  room=null;clearInterval(r.timer);clearInterval(r.heartbeat);clearTimeout(r.limit);r.channel?.close()
 }
+let pendingScore=Promise.resolve()
+function submitBest(name,points){
+ const send=async()=>{
+  const token=localStorage.hoiPlayer||(localStorage.hoiPlayer=netID())
+  const updated=await rpc('submit',{player:token,label:name,points})
+  if(updated){
+   localStorage.hoiNick=name
+   localStorage.hoiPublished=String(points)
+   localStorage.hoiAuto='1'
+  }
+  return updated
+ }
+ pendingScore=pendingScore.then(send,send)
+ return pendingScore
+}
+async function syncBest(){
+ try{
+  const best=stats.endlessBest
+  if(localStorage.hoiAuto==='1'&&localStorage.hoiNick&&best>Number(localStorage.hoiPublished||0))
+   await submitBest(localStorage.hoiNick,best)
+ }catch{}
+}
 async function rpc(name,args={}){
- const res=await fetch(projectURL+'/rest/v1/rpc/hoi_'+name,{method:'POST',headers:{apikey:publicKey,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(9000)})
+ const res=await fetch(projectURL+'/rest/v1/rpc/hoi_'+name,{method:'POST',headers:{apikey:publicKey,'Content-Type':'application/json'},body:JSON.stringify(args),cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(9000)})
  if(!res.ok)throw Error()
  return res.json()
 }
 function world(){
  const modal=$('#sheet .modal'),prev=modal.innerHTML
- modal.innerHTML='<div class="ranking net"><h3>全体ランキング</h3><p>エンドレス　上位20人</p><div id="worldList"></div><div id="postScore"></div><p id="status"></p><button class="primary" id="backList">戻る</button></div>'
+ modal.innerHTML='<div class="ranking net"><h3>ランキング</h3><p>エンドレス　上位20人</p><div id="worldList">読み込み中…</div><button class="copyCode" id="reloadList">更新</button><div id="postScore"></div><p id="status"></p><button class="primary" id="backList">戻る</button></div>'
  $('#backList').onclick=()=>{modal.innerHTML=prev}
  const status=$('#status'),list=$('#worldList')
  if(!connected){status.textContent='Supabaseの接続設定が必要です';return}
+ let version=0
+ const reload=$('#reloadList')
+ reload.onclick=()=>refresh()
  async function refresh(){
+  const id=++version
+  reload.disabled=true
   try{
+   await pendingScore.catch(()=>{})
+
    const rows=await rpc('top')
+   if(id!==version)return
+   if(status.dataset.error){status.textContent='';delete status.dataset.error}
    list.innerHTML=rows.length?'<ol></ol>':'<p>まだ記録がありません</p>'
    rows.forEach(row=>{
     const li=document.createElement('li')
@@ -487,11 +546,13 @@ function world(){
     }
     list.firstChild.append(li)
    })
-  }catch{status.textContent='ランキングを取得できませんでした'}
+  }catch{
+   if(id===version){list.textContent='取得できませんでした';status.dataset.error='1';status.textContent='更新を押して再試行してください'}
+  }finally{if(id===version)reload.disabled=false}
  }
  const best=stats.endlessBest
- if(best>0&&!debugUntil){
-  $('#postScore').innerHTML='<p>最高 '+best+' 勝を公開する</p><input id="nick" placeholder="表示名（12文字まで）" maxlength="12" aria-label="公開する表示名"><button class="sub" id="publishBest">全体に登録</button>'
+ if(best>0){
+  $('#postScore').innerHTML='<p>最高 '+best+' 勝を公開する<br>登録後は自己ベストを自動更新</p><input id="nick" placeholder="表示名（12文字まで）" maxlength="12" aria-label="公開する表示名"><button class="sub" id="publishBest">ランキングに登録</button>'
   const nick=$('#nick'),button=$('#publishBest')
   try{nick.value=localStorage.hoiNick||''}catch{}
   button.onclick=async()=>{
@@ -499,14 +560,14 @@ function world(){
    if(!name){status.textContent='表示名を入力してください';return}
    button.disabled=true
    try{
-    const token=localStorage.hoiPlayer||(localStorage.hoiPlayer=netID())
-    const updated=await rpc('submit',{player:token,label:name,points:best})
-    localStorage.hoiNick=name;status.textContent=updated?'登録しました':'より高い記録が登録されています';await refresh()
+    const updated=await submitBest(name,best)
+    status.textContent=updated?'登録しました':'より高い記録が登録されています'
+    await refresh()
    }catch{status.textContent='登録できませんでした'}
    finally{button.disabled=false}
   }
- }
- refresh()
+ }else $('#postScore').textContent='エンドレスで1勝すると登録できます'
+ syncBest().then(()=>refresh())
 }
 
 
@@ -623,7 +684,7 @@ function musicBeats(count,t){
 }
 function background(){
  if(!master||!music||muted||paused||!ac.createOscillator||musicTimer!==null)return
- if(!['home','levels','free','end'].includes(phase))return
+ if(!['home','levels','free','end'].includes(phase)&&!(phase==='duel'&&room?.clock))return
  const now=ac.currentTime
  if(nextMusic<now)nextMusic=now
  while(nextMusic<now+.12){musicBeats(1,nextMusic);nextMusic+=beat/1000}
@@ -715,9 +776,9 @@ function renderWhistle(seconds){
  for(let i=0;i<n;i++)out[i]*=Math.min(1,i/(rate*.004),(n-i)/Math.min(rate*.04,n*.23))
  return buf
 }
-function playWhistle(d){
+function playWhistle(d,when=0){
  let source=ac.createBufferSource();source.buffer=renderWhistle(d);source.connect(master)
- voices.add(source);source.onended=()=>voices.delete(source);source.start()
+ voices.add(source);source.onended=()=>voices.delete(source);source.start(when)
 }
 function silence(){
  previewJobs.forEach(clearTimeout);previewJobs=[]
@@ -760,8 +821,34 @@ let jobs=[],paused=false,endTime=0
 function stop(){jobs.forEach(j=>clearTimeout(j.id));jobs=[];paused=false;$('#sheet')?.remove()}
 function arm(j){j.at=performance.now()+j.ms;j.id=setTimeout(()=>{jobs=jobs.filter(x=>x!==j);j.fn()},j.ms)}
 function later(ms,fn){let j={ms,fn};jobs.push(j);arm(j);return j}
+// Keep the beat grid independent of the round-trip time. Only presentation
+// frames absorb small delays, never the player's input window.
+function duelRhythm(r,type,next,len){
+ const now=performance.now()
+ if(!r.clock||now-r.clock>beat*.75)r.clock=now
+ const base=r.clock
+ const audioNow=ac?.currentTime||0
+ const cue=(offset,long=false)=>{
+  if(master&&!muted)playWhistle((long?1.1:.15)*beat/600,Math.max(audioNow,audioNow+(offset-now)/1000))
+ }
+ if(!r.preCue)cue(base,type==='long')
+ r.preCue=false
+ if(type==='pair'||type==='finish')cue(base+beat)
+ if(type==='finish')cue(base+2*beat,true)
+ const input=['direct','rps','hoi'].includes(r.step)
+ r.clock=base+len*beat
+ endTime=input?Math.max(now+len*beat,r.clock):r.clock
+ if(input){
+  cue(r.clock,r.step==='rps')
+  r.preCue=true
+ }
+ if(!nextMusic)nextMusic=audioNow
+ background()
+ later(Math.max(0,endTime-performance.now()),next)
+}
 function rhythm(type,next){
 let len={short:1,pair:2,long:2,finish:4}[type]
+if(phase==='duel')return duelRhythm(room,type,next,len)
 const start=performance.now()
 endTime=start+beat*len
 musicBeats(len,ac?.currentTime)
@@ -804,33 +891,8 @@ function topbar(){
 function home(dir=0){
 stop();pointer=null;beat=60000/bpm;phase='home';topbar();page=(page+dir+games.length)%games.length
 const g=games[page]
-stage.innerHTML=`<h1>ゲーム選択</h1><button id="card" style="--shift:${dir*10}%" class="${g?'':'soon'}" data-do="${g?'game':'next'}" aria-label="${g?.title||'準備中・次へ'}">${g?g.art()+'<span class="play">'+icon('play')+'Play</span>':'<span><b>？</b>次のゲームは準備中</span>'}</button>`+btn('prev','前のゲーム','nav prev')+btn('next','次のゲーム','nav next')+'<div class="dots">'+games.map((_,i)=>'<i class="'+(i===page?'on':'')+'"></i>').join('')+'</div>'}
-const rankingButton='<button class="sub" data-do="ranking">端末ランキング</button><button class="sub" data-do="world">全体ランキング</button>'
-let ranking=[]
-try{
- const saved=JSON.parse(localStorage.hoiRanking||'null')
- if(Array.isArray(saved))ranking=saved.filter(x=>Number.isSafeInteger(x?.wins)&&x.wins>=0&&Number.isFinite(x.time)).slice(0,10)
-}catch{}
-if(!ranking.length&&Number.isSafeInteger(stats.endlessBest)&&stats.endlessBest>0)ranking.push({wins:stats.endlessBest,time:0})
-function recordEndless(){
- const entry={wins:score,time:Date.now()}
- ranking.unshift(entry)
- ranking.sort((a,b)=>b.wins-a.wins)
- ranking.length=Math.min(10,ranking.length)
- try{localStorage.hoiRanking=JSON.stringify(ranking)}catch{}
- return ranking.findIndex(x=>x.wins===score)+1
-}
-function showRanking(){
- const modal=$('#sheet .modal')
- const rows=ranking.map(({wins,time},i)=>{
-  const rank=ranking.findIndex(x=>x.wins===wins)+1
-  const date=time?new Date(time).toLocaleDateString('ja-JP'):'過去最高'
-  return '<li><strong>'+rank+'位</strong><span>'+date+'</span><b>'+wins+' 勝</b></li>'
- }).join('')
- const previous=modal.innerHTML
- modal.innerHTML='<div class="ranking"><h3>エンドレスランキング</h3><p>このブラウザの上位10件</p>'+(rows?'<ol>'+rows+'</ol>':'<p>まだ記録がありません</p>')+'<button class="primary" type="button">戻る</button></div>'
- modal.querySelector('button').onclick=()=>{modal.innerHTML=previous}
-}
+stage.innerHTML=`<h1>ゲーム選択</h1><button id="card" style="--shift:${dir*10}%" class="${g?'':'soon'}" data-do="${g?'game':'next'}" aria-label="${g?.title||'準備中・次へ'}">${g?g.art()+'<span class="play">'+icon('play')+'Play</span>':'<span><b>？</b></span>'}</button>`+btn('prev','前のゲーム','nav prev')+btn('next','次のゲーム','nav next')+'<div class="dots">'+games.map((_,i)=>'<i class="'+(i===page?'on':'')+'"></i>').join('')+'</div>'}
+const rankingButton='<button class="sub" data-do="world">ランキング</button>'
 function records(){overlay('<h3>実績</h3>'+[['挑戦回数',stats.plays+' 回'],['ステージクリア',stats.clears+' 回'],['ビンタ成功',stats.hits+' 回'],['通常の最高記録',stats.best+' 勝'],['エンドレス最高',stats.endlessBest+' 勝']].map(([k,v])=>'<div class="row">'+k+'<strong>'+v+'</strong></div>').join('')+rankingButton+'<button class="primary" data-do="close">とじる</button>')}
 function hand(i,me=false,a=0,big=false){
  const point=i===3
@@ -1011,11 +1073,11 @@ case 'slap':
  rhythm('pair',resolveSlaps)
  break
 case 'win':
- score++;topbar();scene('勝利','','surprised')
+ score++;topbar();scene('勝利','',afterSlapWindow?'surprised':'')
  rhythm('finish',()=>{
   if(currentLevel===ENDLESS){
    stats.endlessBest=Math.max(score,stats.endlessBest||0)
-   beat=60000/endlessSpeed(score);save();go('first');return
+   beat=60000/endlessSpeed(score);save();syncBest();go('first');return
   }
   stats.best=Math.max(score,stats.best)
   if(score===winGoal()){stats.clears++;clearLevel(currentLevel)}
@@ -1025,11 +1087,11 @@ case 'win':
 case 'foulLoss':case 'loss':scene('敗北','',p==='foulLoss'?'surprised':'laugh');rhythm('finish',next('end'));break
 case 'end':{
  const endless=currentLevel===ENDLESS,won=!endless&&score===winGoal(),more=won&&currentLevel<5
- const rank=endless?recordEndless():0
+ if(endless)syncBest()
  const message=!endless&&stageSlaps>=70?'ビンタしすぎです':reason
  const title=endless?'エンドレス終了':won?(more?levelName(currentLevel)+' クリア':'ステージ5クリア'):'ゲーム終了'
  const nextButton=more?'<button class="primary" data-do="level" data-index="'+(currentLevel+1)+'">'+levelName(currentLevel+1)+'へ</button>':''
- overlay('<h3>'+title+'</h3><p>'+score+' 勝　／　最高 '+(endless?stats.endlessBest:stats.best)+' 勝<br>'+message+(rank?'<br>今回の順位　'+rank+'位':'')+'</p>'+(endless?rankingButton:nextButton)+'<button class="primary" data-do="start">もう一度</button><button class="sub" data-do="levels">ステージ選択</button><button class="sub" data-do="home">ホームに戻る</button>');break}}}
+ overlay('<h3>'+title+'</h3><p>'+score+' 勝　／　最高 '+(endless?stats.endlessBest:stats.best)+' 勝<br>'+message+'</p>'+(endless?rankingButton:nextButton)+'<button class="primary" data-do="start">もう一度</button><button class="sub" data-do="levels">ステージ選択</button><button class="sub" data-do="home">ホームに戻る</button>');break}}}
 function lose(s){reason=s;go('loss')}
 function select(i){
 if(phase==='duel')return netPick(room,i)
@@ -1113,7 +1175,7 @@ case 'game':games[page]?.start();break
 case 'prev':home(-1);break
 case 'next':home(1);break
 case 'cup':records();break
-case 'ranking':showRanking();break
+
 case 'tempo':settings();break
 case 'minus':debugTempo(bpm-1);break
 case 'plus':debugTempo(bpm+1);break
