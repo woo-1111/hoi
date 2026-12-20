@@ -143,16 +143,17 @@ body:is([data-rps="win"],[data-rps="lose"])::after{content:"";position:fixed;ins
 header .duelPoints{font-size:4.4cqw;letter-spacing:0}
 header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;padding:1.6cqw 3cqw}
 header small{font-size:3.5cqw}
-.incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash .48s both}
-.preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
-.pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
-.incoming svg{position:absolute;left:50%;translate:-50% 0;top:calc(19% + min(42.86cqw,25cqh));width:min(60cqw,35cqh);height:auto;aspect-ratio:1000/1040;overflow:visible;transform-origin:center;animation:rush .38s cubic-bezier(.25,.65,.45,1) both}
+.incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
+.incoming.demo{background:white;z-index:9}
+.incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
+.incoming .shoulder{animation:reach var(--duration) both}
+@keyframes reach{0%,100%{opacity:0}14%,75%{opacity:1}}
+.incoming .sweep{aspect-ratio:1000/1040;transform-origin:center;animation:rush var(--duration) linear both}
 @keyframes rush{
- 0%{transform:translate(var(--dx),calc(-50% + var(--dy))) rotate(var(--tilt)) scale(.4);opacity:.12}
- 19%{transform:translate(0,-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
- 36%{transform:translate(calc(-.22 * var(--dx)),calc(-50% - .22 * var(--dy))) rotate(var(--tilt)) scale(1.28);opacity:1}
- 73%{transform:translate(calc(-.90 * var(--dx)),calc(-50% - .90 * var(--dy))) rotate(var(--swing,calc(.55 * var(--tilt)))) scale(1.47);opacity:.75}
- 100%{transform:translate(calc(-1.48 * var(--dx)),calc(-50% - 1.48 * var(--dy))) rotate(var(--swing,0deg)) scale(1.65);opacity:0}
+ 0%{left:var(--x0);top:var(--y0);transform:translateY(-50%) rotate(var(--tilt)) scale(.72);opacity:.45}
+ 24%{left:50%;top:var(--mid);transform:translateY(-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
+ 78%{left:var(--x1);top:var(--y1);transform:translateY(-50%) rotate(var(--end)) scale(1.43);opacity:.95}
+ 100%{left:var(--x2);top:var(--y2);transform:translateY(-50%) rotate(var(--end)) scale(1.5);opacity:0}
 }
 @keyframes flash{0%,100%{box-shadow:none}35%{box-shadow:inset 0 0 10cqw 2cqw #ef4242ad}}
 #worldList{max-height:39cqh;overflow:auto;touch-action:pan-y}
@@ -496,8 +497,11 @@ function showHit(dir,received){
   recoverFace(dir)
   return
  }
- box.querySelectorAll('.incoming').forEach(h=>h.remove())
  if(!face.innerHTML.includes('impactImage')&&!face.innerHTML.includes('#art-surprised')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
+ incomingSlap(dir,false)
+}
+function incomingSlap(dir,demo){
+ box.querySelectorAll('.incoming').forEach(h=>h.remove())
  const [x,y,angle,side]=[[0,1,60,'back'],[-1,0,-15,'palm'],[0,-1,60,'palm'],[1,0,15,'back']][dir]
  // Start beneath the PNG's open wrist, with the same stroke width as the outline.
  // Mirror the outgoing wrist bend, cancelling the palm rotation for the arm.
@@ -506,10 +510,19 @@ function showHit(dir,received){
   'M-85 -145 Q-415 -70 -330 1160 L-230 4700 H410 L120 1160 Q-35 65 85 145':
   'M-85 -145 Q-830 250 -790 1660 L-880 4700 H-230 L-340 1660 Q-375 490 85 145','white','#000',43))
  const arm=y?vertical:path(side==='palm'?'M264 901 Q300 955 298 1040 L160 4700 H690 L552 1040 Q550 955 595 901':'M257 901 Q300 958 298 1040 L160 4700 H690 L552 1040 Q550 958 584 901','white','#000',43)
- const art=svg('0 0 1000 1040',arm+sprite(side))
- box.insertAdjacentHTML('beforeend','<div class="incoming" style="--dx:'+x*100+'%;--dy:'+y*150+'%;--tilt:'+angle+'deg'+(y?';--swing:60deg':'')+'">'+art+'</div>')
+ const art=svg('0 0 1000 1040',arm+sprite(side),'class="sweep"')
+ const mid='calc(19% + min(42.86cqw,25cqh))'
+ const duration=38000/hitSpeed
+ const styles=['--duration:'+duration+'ms','--mid:'+mid,'--tilt:'+angle+'deg','--end:'+(y?angle:0)+'deg',
+  '--x0:'+(50+x*53)+'%','--x1:'+(50-x*50)+'%','--x2:'+(50-x*99)+'%',
+  '--y0:'+(y>0?'107%':y<0?'-6%':mid),'--y1:'+(y>0?'0%':y<0?'100%':mid),'--y2:'+(y>0?'-40%':y<0?'140%':mid)]
+ // The upper arm begins at the lower left edge of the face, behind the swinging forearm.
+ const shoulder=svg('0 0 1000 1000',path('M147 741 Q-115 760 -325 1280 L-670 2020 L-405 2130 Q-80 1280 87 1070','white',K,15),'class="shoulder"')
+ const preview=demo?svg('-110 -110 220 220',head()):''
+ box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" style="'+styles.join(';')+'">'+preview+shoulder+art+'</div>')
  const palm=box.querySelector('.incoming')
- setTimeout(()=>palm?.remove(),500)
+ setTimeout(()=>palm?.remove(),duration+40)
+ if(demo)return
  stage.animate?.([{transform:'translate(0)'},{transform:'translate('+x*4+'%,'+y*3+'%)'},{transform:'translate('+-x*2+'%,'+-y*2+'%)'},{transform:'none'}],{duration:210})
  navigator.vibrate?.(60)
 }
@@ -534,14 +547,14 @@ function timeoutReveal(r,a,b,s){
  rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,s==='rps'?'noHand':'noDirection'))
 }
 const pointReasons={
- noHand:['出さなきゃ負けよ？','互いに手を出さなかった','相手は手が出せなかった'],
- noDirection:['正面は選択肢にない','互いに何もしなかった','相手が正面を向いていた'],
- matched:['相手の指と同じ方向を向いた','','自分の指と同じ方向を向いた'],
- missed:['ビンタで方向を正してやろう','','ビンタされなかった'],
- wrong:['ビンタの方向を間違えた','','相手はビンタの方向を間違えた'],
- early:['ビンタが早すぎた','','相手のビンタが早すぎた'],
- foul:['不用意にビンタをしてはならない','不用意にビンタし合った','不用意にビンタをされた'],
- corrected:['相手の指と同じ方向を向いた','','相手の向きを正した']
+ noHand:["出さなきゃ負けよ？","互いに手を出さなかった","相手が手を出さなかった"],
+ noDirection:["正面は選択肢にない","互いに何もしなかった","相手が正面を向いていた"],
+ matched:["相手の指と同じ方向を向いた","","相手の方向を指せた"],
+ missed:["相手が別の方向を向いた","","相手が違う方向を指した"],
+ wrong:["ビンタの方向を間違えた","","相手がビンタの方向を間違えた"],
+ early:["ビンタが早すぎた","","相手はビンタが早すぎた"],
+ foul:["不用意にビンタをしてはならない","叩き合わないでください","相手が不用意なビンタをした"],
+ corrected:["相手の指と同じ方向を向かされた","","相手の向きを正した"]
 }
 function outcome(r,b,foul){
  if(r.foul||foul){
@@ -736,7 +749,7 @@ function levelMenu(){
   }
   const locked=lockedLevel(i),done=isCleared(i),survey=needsSurvey(i)
   const name=levelName(i),stars=i===5?6:i<FREE?i:0
-  let center=(locked||survey)?'<span class="chain">'+lock+'</span>':done?'<span class="stamp"><b>✓</b> クリア</span>':''
+  let center=(locked||survey)?'<span class="chain">'+lock+'</span>':done?'<span class="stamp"><b>✓</b>クリア</span>':''
 
   if(!locked&&i>=FREE)center='<span class="bonus">'+(i===FREE?svg('-100 -80 1200 1200',group('rotate(-45 500 520)',sprite('practice'))):'∞')+'</span>'
   return '<button class="tile'+(locked?' locked':survey?' survey':'')+'" data-do="level" data-index="'+i+'" aria-label="'+name+(stars?' 星'+stars:'')+(locked?' 未解放':survey?' アンケートで解放':done?' クリア済み':'')+'" '+(locked?'aria-haspopup="dialog"':'')+'><span class="tileTitle">'+name+'</span>'+center+'<span class="stars">'+star.repeat(stars)+'</span></button>'
@@ -955,8 +968,24 @@ function mixer(){
   num.onblur=num.onchange=()=>{num.value=levels[key]}
  }
 }
+let hitSpeed=100
+try{const n=Number(localStorage.hoiHitSpeed);if(n>=25&&n<=250)hitSpeed=n}catch{}
 function settings(){
- overlay('<div class="settings"><h3>テンポ調整</h3><button class="sub" data-do="mix" style="margin:0 0 3cqw">音量調整</button><div class="tune"><button data-do="minus">−</button><strong id="value"></strong><button data-do="plus">＋</button></div><input id="speed" type="range" min="50" max="300" step="1" aria-label="BPM"><p id="info"></p><label class="debug"><input type="checkbox" id="manual">通常ステージでこのBPMを使う</label><label class="debug unlockTest">デバッグ用の解放<select id="debugUntil"><option value="0">通常の進行</option>'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'まで</option>').join('')+'</select></label><button class="sub" data-do="reset">100 BPM に戻す</button><button class="sub" data-do="sample">笛の音源を選ぶ</button><input hidden type="file" id="file" accept="audio/*,.mp3,.wav"><p id="sampleName"></p><button class="sub" data-do="preview">ピッピッピーを試聴</button><button class="primary" data-do="close">決定</button></div>')
+ overlay('<div class="settings"><h3>テンポ調整</h3><button class="sub" data-do="mix" style="margin:0 0 3cqw">音量調整</button><div class="tune"><button data-do="minus">−</button><strong id="value"></strong><button data-do="plus">＋</button></div><input id="speed" type="range" min="50" max="300" step="1" aria-label="BPM"><p id="info"></p><label class="debug"><input type="checkbox" id="manual">通常ステージでこのBPMを使う</label><label class="debug unlockTest">デバッグ用の解放<select id="debugUntil"><option value="0">通常の進行</option>'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'まで</option>').join('')+'</select></label><div class="mix"><label>相手のビンタ速度<input id="hitNum" type="number" min="25" max="250" aria-label="相手のビンタ速度">%</label><input type="range" id="hitRate" min="25" max="250" aria-label="ビンタ速度を調整"><div class="mixTest"><button type="button">↑</button><button type="button">→</button><button type="button">↓</button><button type="button">←</button></div><p>矢印で試す（標準 100%）</p></div><button class="sub" data-do="reset">100 BPM に戻す</button><button class="sub" data-do="sample">笛の音源を選ぶ</button><input hidden type="file" id="file" accept="audio/*,.mp3,.wav"><p id="sampleName"></p><button class="sub" data-do="preview">ピッピッピーを試聴</button><button class="primary" data-do="close">決定</button></div>')
+ const num=$('#hitNum'),rate=$('#hitRate')
+ num.value=rate.value=hitSpeed
+ function setHitSpeed(v){
+  hitSpeed=Math.max(25,Math.min(250,Math.round(v)))
+  num.value=rate.value=hitSpeed
+  try{localStorage.hoiHitSpeed=hitSpeed}catch{}
+ }
+ rate.oninput=()=>setHitSpeed(+rate.value)
+ num.oninput=()=>{if(+num.value>=25&&+num.value<=250)setHitSpeed(+num.value)}
+ num.onchange=()=>setHitSpeed(+num.value||hitSpeed)
+ document.querySelectorAll('.settings .mixTest button').forEach((btn,i)=>{
+  btn.setAttribute('aria-label',dirs[i]+'ビンタを試す')
+  btn.onclick=()=>incomingSlap(i,true)
+ })
  tempo(bpm);labelSample(sampleName)
  $('#debugUntil').value=String(debugUntil)
  $('#debugUntil').onchange=e=>{
@@ -1105,6 +1134,7 @@ const random=n=>Math.floor(Math.random()*n)
 // Relative to the player's hand, 1 loses to the player and 2 beats them.
 function handOffset(){
  const roll=random(100)
+ if(currentLevel===ENDLESS)return roll<50?1:roll<83?0:2
  return roll<40?1:roll<73?0:2
 }
 function guardOffset(){return random(100)<15?0:1+random(3)}
@@ -1120,8 +1150,8 @@ function streak(){
 const handRun=streak(),dirRun=streak()
 let feintDue=false,feintMode=-1,earlyLook=-1
 function feintRate(level,tempo){
- if(level===ENDLESS)return tempo>=300?60:tempo>=250?40:tempo>=200?20:0
- return [0,0,0,20,40,60][level]||0
+ if(level===ENDLESS)return Math.max(0,Math.min(50,(tempo-150)*50/180))
+ return [0,0,0,20,40,100][level]||0
 }
 function faceDirection(dir){
  stage.querySelector('.face').innerHTML=svg('-110 -110 220 220',head('fake',dir))
@@ -1131,8 +1161,8 @@ function checkFeint(){
  const rate=feintRate(currentLevel,Math.round(60000/beat))
  if(!rate)return
  // Roll only once per turn. A changed selection keeps the same early pose.
- if(feintMode===-1)feintMode=random(100)<rate?random(3):3
- if(feintMode===3&&dirRun.repeats(pick))feintMode=random(3)
+ if(feintMode===-1)feintMode=Math.random()*100<rate?random(3):3
+ if(currentLevel!==ENDLESS&&feintMode===3&&dirRun.repeats(pick))feintMode=random(3)
  if(feintMode===3)return
  if(earlyLook<0){
   earlyLook=feintMode===0?pick:feintMode===1?(pick+1+random(3))%4:look
@@ -1215,7 +1245,7 @@ case 'first':scene('さいしょは',hand(0)+hand(0,true));pair('rock');break
 case 'rock':scene('グー!!',hand(0,false,0,true)+hand(0,true,0,true));long('choose');break
 case 'choose':case 'tie':pick=-1;offset=handOffset();scene(p==='tie'?'あいこで':'じゃんけん',hand(0)+hand(0,true)+bar()+keys(true));pair('show');break
 case 'show':attack=false;rim();if(pick<0){reason='出さなきゃ負けよ？';scene(handCall,hand(random(3),false,0,true));long('loss');break}
-if(handRun.commit(pick)>=3)offset=2
+if(currentLevel!==ENDLESS&&handRun.commit(pick)>=3)offset=2
 cpu=(pick+offset)%3
 attack=offset===1
 if(cpu!==pick)rim(attack?'win':'lose')
