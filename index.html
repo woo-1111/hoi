@@ -148,13 +148,13 @@ header small{font-size:3.5cqw}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
 .incoming.demo{background:white;z-index:9}
 .incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
-.demoStage{position:absolute;inset:10% 0 0;overflow:hidden}
+.demoStage{position:absolute;z-index:0;inset:10% 0 0;overflow:hidden}
 .incoming .demoStage .face svg{top:0;width:100%}
 #box:has(>.incoming:not(.demo)) #stage .face::before,.demoStage .face::before{
  content:"";position:absolute;left:-100%;top:0;width:200%;height:220%;pointer-events:none;z-index:-1;
  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1000 0 2000 2200'%3E%3Cpath d='M147 741 Q-115 760 -325 1280 L-670 2020 L-405 2130 Q-80 1280 87 1070' fill='white' stroke='%23181818' stroke-width='15' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/contain
 }
-.incoming .sweep{aspect-ratio:1000/1040;transform-origin:center;animation:rush var(--duration) linear both}
+.incoming .sweep{z-index:2;aspect-ratio:1000/1040;transform-origin:center;animation:rush var(--duration) linear both}
 @keyframes rush{
  0%{left:var(--x0);top:var(--y0);transform:translateY(-50%) rotate(var(--tilt)) scale(.72);opacity:.45}
  24%{left:50%;top:var(--mid);transform:translateY(-50%) rotate(var(--tilt)) scale(1.24);opacity:1}
