@@ -145,31 +145,12 @@ header .quit{width:auto;aspect-ratio:auto;font-size:3.5cqw;border-radius:5cqw;pa
 header small{font-size:3.5cqw}
 .preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
 .pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
-/* The player turns; only the opponent moves in the opposite direction. */
-#stage[data-gaze="0"]{--gy:8cqh}
-#stage[data-gaze="1"]{--gx:-15cqw}
-#stage[data-gaze="2"]{--gy:-8cqh}
-#stage[data-gaze="3"]{--gx:15cqw}
-#box:has(>.incoming:not(.demo)) #stage :is(h2:not(.impact,.outcome),.verdict,.hand:not(.me)){visibility:hidden}
-#box:has(>.incoming:not(.demo)) #stage,.incoming.demo{--gx:var(--hitX,0px);--gy:var(--hitY,0px)}
-#box:has(>.incoming[data-hit="0"]){--hitY:8cqh}
-#box:has(>.incoming[data-hit="1"]){--hitX:-15cqw}
-#box:has(>.incoming[data-hit="2"]){--hitY:-8cqh}
-#box:has(>.incoming[data-hit="3"]){--hitX:15cqw}
-#stage .face,#stage h2.impact,.demoStage .face{translate:calc(-50% + var(--gx,0px)) var(--gy,0px)}
-#stage .hand:not(.me){translate:var(--gx,0px) var(--gy,0px)}
-
-/* Keep the result above the passing hand, even when looking down. */
+#stage[data-struck="true"] :is(h2:not(.impact,.outcome),.verdict),
+#box:has(>.incoming:not(.demo)) #stage .hand:not(.me){visibility:hidden}
 #stage h2.outcome{z-index:6;pointer-events:none;text-shadow:0 0 4px white,0 0 8px white}
-#stage[data-gaze="2"] h2:not(.impact){z-index:3;text-shadow:0 0 5px white,0 0 3px white}
-#stage .face,#stage h2.impact{transition:translate 120ms ease-out}
-@keyframes turnView{from{translate:var(--anchor,-50%) 0}}
-#stage[data-turn="true"] .hand:not(.me){--anchor:0px}
-#stage[data-turn="true"] :is(.face,.hand:not(.me)){animation:turnView 120ms ease-out}
-#box:has(>.incoming:not(.demo)) #stage :is(.face,h2.impact){
- transition:translate 90ms cubic-bezier(.22,.72,.36,1.35)
-}
-.demoStage .face{animation:turnView 90ms cubic-bezier(.22,.72,.36,1.35)}
+.pad.corrected{pointer-events:none}
+.pad.corrected .key{background:var(--result);border-color:var(--result);opacity:1}
+.pad.corrected path{fill:white;stroke:white}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
 .incoming.demo{background:white;z-index:9}
 .incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
@@ -430,6 +411,7 @@ function receive(r,m){
   if(m.n===r.n&&m.active){
    if(r.step==='hoi')r.remoteHit=m.v
    if(m.foul)r.remoteFoul=true
+   if(!m.foul)showCorrection(r,m.v)
   }
   r.gotHit=true;showHit(m.v,true)
   return
@@ -493,7 +475,7 @@ function ask(r,step,tie=false){
  if(step==='direct')scene('あっちむいて',bar()+(r.attack?hand(3,true):hand(4))+keys())
  if(step==='hoi'){
   r.gotHit=false;const {aim,look,attack}=r
-  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1,attack?-1:look)
+  scene('ほい!!',hand(3,attack,aim)+(aim!==look&&attack?bar(true):'')+(attack?'':keys(false,look)),'',attack?look:-1)
  }
  replayEarly(r)
  rhythm(step==='hoi'&&r.aim===r.look?'long':'pair',()=>sealInput(r))
@@ -518,6 +500,14 @@ function netPick(r,i){
  stage.querySelectorAll('.key').forEach(k=>k.classList.toggle('chosen',+k.dataset.key===i))
  if(r.step==='direct'&&!r.attack)r.send({type:'look',v:i,n:r.n})
 }
+// Keep the original look for scoring. Only the last valid slap changes the feedback.
+function showCorrection(r,dir){
+ if(r.step!=='hoi'||r.attack||r.preview||r.look===r.aim||r.foul||r.remoteFoul)return
+ const pad=stage.querySelector('.pad')
+ if(!pad)return
+ const corrected=dir===r.aim
+ pad.outerHTML=keys(false,corrected?dir:r.look,corrected)
+}
 function showHit(dir,received){
  sound(false,true)
  stage.querySelectorAll('.hand').forEach(h=>h.remove())
@@ -529,8 +519,7 @@ function showHit(dir,received){
   return
  }
  if(!face.innerHTML.includes('impactImage')&&!face.innerHTML.includes('#art-surprised')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
- stage.dataset.turn=false
- if(room.step==='hoi'&&!room.attack&&!room.preview)stage.dataset.gaze=dir
+ stage.dataset.struck=true
  incomingSlap(dir,false)
 }
 function incomingSlap(dir,demo){
@@ -550,8 +539,17 @@ function incomingSlap(dir,demo){
   '--x0:'+(50+x*53)+'%','--x1:'+(50-x*50)+'%','--x2:'+(50-x*99)+'%',
   '--y0:'+(y>0?'107%':y<0?'-6%':mid),'--y1:'+(y>0?'0%':y<0?'100%':mid),'--y2:'+(y>0?'-40%':y<0?'140%':mid)]
  const preview=demo?'<div class="demoStage"><div class="face">'+svg('-110 -110 220 220',head())+'</div></div>':''
- box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" data-hit="'+dir+'" style="'+styles.join(';')+'">'+preview+art+'</div>')
+ box.insertAdjacentHTML('beforeend','<div class="incoming'+(demo?' demo':'')+'" style="'+styles.join(';')+'">'+preview+art+'</div>')
  const palm=box.querySelector('.incoming')
+ // Shake the scene contents together without putting the result behind the hand.
+ const view=demo?palm?.querySelector?.('.demoStage'):stage
+ const shake=[ [0,0],[4*x,3*y],[-2*x,-2*y],[0,0] ].map(([dx,dy])=>({
+  transform:'translate('+dx+'cqw,'+dy+'cqh)',composite:'add'
+ }))
+ view?.querySelectorAll(':scope > :not(.outcome)').forEach(el=>{
+  el._shake?.cancel()
+  el._shake=el.animate?.(shake,{duration:210})
+ })
  const finish=()=>palm?.remove()
  palm?.addEventListener?.('animationend',e=>{if(e.animationName==='rush')finish()})
  setTimeout(finish,duration+80)
@@ -573,7 +571,7 @@ function timeoutReveal(r,a,b,s){
   scene(r.tie?'しょ!!':'ぽい!!',(b<0?'':hand(b,false,0,true))+(a<0?'':hand(a,true,0,true)))
  }else{
   const aim=r.attack?a:b,look=r.attack?b:a
-  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1,r.attack?-1:look)
+  scene('ほい!!',(aim<0?'':hand(3,r.attack,aim))+(!r.attack&&look>=0?keys(false,look):''),'',r.attack?look:-1)
  }
  rhythm(s==='rps'?'long':'pair',()=>point(r,a===b?0:a<0?-1:1,s==='rps'?'noHand':'noDirection'))
 }
@@ -582,7 +580,7 @@ const pointReasons={
  noDirection:["正面は選択肢にない","互いに何もしなかった","相手が正面を向いていた"],
  matched:["相手の指と同じ方向を向いた","","相手の方向を指せた"],
  missed:["相手が別の方向を向いた","","相手が違う方向を指した"],
- wrong:["ビンタの方向を間違えた","","相手がビンタの方向を間違えた"],
+ wrong:["ビンタの方向を間違えた","","相手が間違えてビンタした"],
  early:["ビンタが早すぎた","","相手はビンタが早すぎた"],
  foul:["不用意にビンタをしてはならない","叩き合わないでください","相手が不用意なビンタをした"],
  corrected:["相手の指と同じ方向を向かされた","","相手の向きを正した"]
@@ -1149,8 +1147,8 @@ function hand(i,me=false,a=0,big=false){
  const height=me&&!point?1700:1300
  return '<div class="'+cl+'" style="'+style+'">'+svg(point&&!me?'0 0 1700 1500':'0 0 1000 '+height,sprite(key))+'</div>'
 }
-function keys(rps=false,only=-1){
-return '<div class="pad">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button data-key="${i}" class="key ${rps?'rps':''} ${only===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:svg('0 0 100 100',group('rotate('+90*i+' 50 50)',path('M50 12L86 50H63V88H37V50H14Z',K)))}</button>`).join('')+'</div>'}
+function keys(rps=false,only=-1,corrected=false){
+return '<div class="pad'+(corrected?' corrected':'')+'">'+(rps?[[16,64],[50,30],[84,64]]:[[50,21],[84,50],[50,79],[16,50]]).map(([x,y],i)=>only!==-1&&only!==i?'':`<button ${corrected?"disabled ":""}data-key="${i}" class="key ${rps?'rps':''} ${only===i?'chosen':''}" aria-label="${(rps?names:dirs)[i]}" style="left:${x}%;top:${y}%">${rps?(i===1?svg('0 0 1000 950',sprite('panelScissors')):svg('0 0 100 95',rightPanel[i]))+names[i]:svg('0 0 100 100',group('rotate('+90*i+' 50 50)',path('M50 12L86 50H63V88H37V50H14Z',K)))}</button>`).join('')+'</div>'}
 const bar=(large=false,p=1)=>'<div class="'+(large?'bar':'strip')+'"><div style="'+(p===1?'animation:drain '+beat*2+'ms linear forwards':'transform:scaleX('+p+')')+'"></div></div>'
 // Give the moving hand its own full drawing area without changing the face or hit target.
 function impactImage(dir){
@@ -1161,9 +1159,8 @@ function impactTitle(dir){
  title.className='impact impact-'+dir
  title.textContent='ビシッ!!'
 }
-function scene(title,body='',m='',d=-1,gaze=-1){
-stage.dataset.gaze=gaze
-stage.dataset.turn=gaze>=0&&!box.querySelector('.incoming')
+function scene(title,body='',m='',d=-1){
+stage.dataset.struck=false
 const resultTitle=title==='勝利'||title==='敗北'
 // The looking and impact frames share the same face and gauge coordinates.
 const aim=m==='hit'||(title==='ほい!!'&&d>=0)
@@ -1307,8 +1304,8 @@ if(attack){
 return go(target===look?'matched':'slap')
 }else{
 look=(target+offset)%4
-scene('ほい!!',hand(3,false,look)+keys(false,target),'',-1,target)
-reason='相手の指と同じ方向を向いた';long(target===look?'loss':'safe')}
+scene('ほい!!',hand(3,false,look)+keys(false,target))
+reason='相手の指した方向を向いた';long(target===look?'loss':'safe')}
 break
 case 'safe':
  scene('セーフ','','normalLoss')
