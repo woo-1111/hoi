@@ -146,26 +146,38 @@ header small{font-size:3.5cqw}
 .preparing{position:absolute;right:5%;bottom:4%;font-size:5.3cqw;font-weight:600}
 .pointReason{position:absolute;top:55%;left:2%;width:96%;font-size:min(5.1cqw,4.2cqh);line-height:1.4;font-weight:700;z-index:3;text-shadow:0 0 5px white,0 0 3px white}
 /* The player turns; only the opponent moves in the opposite direction. */
-#stage[data-gaze="0"]{--gy:3cqh}
-#stage[data-gaze="1"]{--gx:-5cqw}
-#stage[data-gaze="2"]{--gy:-3cqh}
-#stage[data-gaze="3"]{--gx:5cqw}
-#box:has(>.incoming:not(.demo)) #stage :is(h2:not(.impact),.verdict,.hand:not(.me)){visibility:hidden}
+#stage[data-gaze="0"]{--gy:8cqh}
+#stage[data-gaze="1"]{--gx:-15cqw}
+#stage[data-gaze="2"]{--gy:-8cqh}
+#stage[data-gaze="3"]{--gx:15cqw}
+#box:has(>.incoming:not(.demo)) #stage :is(h2:not(.impact,.outcome),.verdict,.hand:not(.me)){visibility:hidden}
 #box:has(>.incoming:not(.demo)) #stage,.incoming.demo{--gx:var(--hitX,0px);--gy:var(--hitY,0px)}
-#box:has(>.incoming[data-hit="0"]){--hitY:3cqh}
-#box:has(>.incoming[data-hit="1"]){--hitX:-5cqw}
-#box:has(>.incoming[data-hit="2"]){--hitY:-3cqh}
-#box:has(>.incoming[data-hit="3"]){--hitX:5cqw}
+#box:has(>.incoming[data-hit="0"]){--hitY:8cqh}
+#box:has(>.incoming[data-hit="1"]){--hitX:-15cqw}
+#box:has(>.incoming[data-hit="2"]){--hitY:-8cqh}
+#box:has(>.incoming[data-hit="3"]){--hitX:15cqw}
 #stage .face,#stage h2.impact,.demoStage .face{translate:calc(-50% + var(--gx,0px)) var(--gy,0px)}
 #stage .hand:not(.me){translate:var(--gx,0px) var(--gy,0px)}
+
+/* Keep the result above the passing hand, even when looking down. */
+#stage h2.outcome{z-index:6;pointer-events:none;text-shadow:0 0 4px white,0 0 8px white}
+#stage[data-gaze="2"] h2:not(.impact){z-index:3;text-shadow:0 0 5px white,0 0 3px white}
+#stage .face,#stage h2.impact{transition:translate 120ms ease-out}
+@keyframes turnView{from{translate:var(--anchor,-50%) 0}}
+#stage[data-turn="true"] .hand:not(.me){--anchor:0px}
+#stage[data-turn="true"] :is(.face,.hand:not(.me)){animation:turnView 120ms ease-out}
+#box:has(>.incoming:not(.demo)) #stage :is(.face,h2.impact){
+ transition:translate 90ms cubic-bezier(.22,.72,.36,1.35)
+}
+.demoStage .face{animation:turnView 90ms cubic-bezier(.22,.72,.36,1.35)}
 .incoming{position:absolute;z-index:5;inset:0;pointer-events:none;overflow:hidden;animation:flash var(--duration) both}
 .incoming.demo{background:white;z-index:9}
 .incoming svg{position:absolute;left:50%;translate:-50% 0;top:19%;width:min(60cqw,35cqh);height:auto;overflow:visible}
 .demoStage{position:absolute;z-index:0;inset:10% 0 0;overflow:hidden}
 .incoming .demoStage .face svg{top:0;width:100%}
 #box:has(>.incoming:not(.demo)) #stage .face::before,.demoStage .face::before{
- content:"";position:absolute;left:-100%;top:0;width:200%;height:220%;pointer-events:none;z-index:-1;
- background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1000 0 2000 2200'%3E%3Cpath d='M147 741 Q-115 760 -325 1280 L-670 2020 L-405 2130 Q-80 1280 87 1070' fill='white' stroke='%23181818' stroke-width='15' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/contain
+ content:"";position:absolute;left:-180%;top:0;width:280%;height:360%;pointer-events:none;z-index:-1;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1800 0 2800 3600'%3E%3Cpath d='M147 741 Q-115 760 -325 1280 L-670 2020 L-1280 3340 L-1015 3450 L-405 2130 Q-80 1280 87 1070' fill='white' stroke='%23181818' stroke-width='15' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center/contain
 }
 .incoming .sweep{z-index:2;aspect-ratio:1000/1040;transform-origin:center;animation:rush var(--duration) linear both}
 @keyframes rush{
@@ -517,6 +529,7 @@ function showHit(dir,received){
   return
  }
  if(!face.innerHTML.includes('impactImage')&&!face.innerHTML.includes('#art-surprised')&&room.step!=='point'&&!room.preview)face.innerHTML=svg('-110 -110 220 220',head())
+ stage.dataset.turn=false
  if(room.step==='hoi'&&!room.attack&&!room.preview)stage.dataset.gaze=dir
  incomingSlap(dir,false)
 }
@@ -1150,10 +1163,12 @@ function impactTitle(dir){
 }
 function scene(title,body='',m='',d=-1,gaze=-1){
 stage.dataset.gaze=gaze
+stage.dataset.turn=gaze>=0&&!box.querySelector('.incoming')
+const resultTitle=title==='勝利'||title==='敗北'
 // The looking and impact frames share the same face and gauge coordinates.
 const aim=m==='hit'||(title==='ほい!!'&&d>=0)
 
-stage.innerHTML=(currentLevel>=FREE?'':'<div id="score">'+Array.from({length:winGoal()},(_,i)=>i+1).map(i=>'<i class="'+(i<=score?'win':'')+'"></i>').join('')+'</div>')+'<h2>'+title+'</h2><div class="face'+(aim?' aim':'')+'">'+(m==='hit'?impactImage(d):svg('-110 -110 220 220',head(m,d)))+'</div>'+body
+stage.innerHTML=(currentLevel>=FREE?'':'<div id="score">'+Array.from({length:winGoal()},(_,i)=>i+1).map(i=>'<i class="'+(i<=score?'win':'')+'"></i>').join('')+'</div>')+(resultTitle?'<h2 class="outcome">':'<h2>')+title+'</h2><div class="face'+(aim?' aim':'')+'">'+(m==='hit'?impactImage(d):svg('-110 -110 220 220',head(m,d)))+'</div>'+body
 if(m==='hit')impactTitle(d)
 }
 const random=n=>Math.floor(Math.random()*n)
