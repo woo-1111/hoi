@@ -795,27 +795,39 @@ async function poster(data){
  gameQR.forEach((row,y)=>[...row].forEach((v,x)=>{if(v==='1')rect(701+x*8,1532+y*8,8,8,'black')}))
  return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(),'image/png'))
 }
+function mobileSharingDevice(device=navigator){
+ const ua=device.userAgent||'',platform=device.userAgentData?.platform||device.platform||''
+ if(/Android|iPhone|iPad|iPod/i.test(ua+' '+platform)||/^iOS$/i.test(platform))return true
+ if(/Windows|Win32|Win64|CrOS/i.test(ua+' '+platform))return false
+ if(/Mac/i.test(ua+' '+platform))return device.maxTouchPoints>1
+ return device.userAgentData?.mobile===true||/Mobi/i.test(ua)
+}
 function shareRecord(){
  const modal=$('#sheet .modal'),prev=modal.innerHTML,data=recordData()
- const intent='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text})
+ const mobile=mobileSharingDevice()
+ const nativeShare=mobile&&typeof navigator.share==='function'
+ const promptText='画像と一緒にシェアしよう'+(mobile?'\n(画像を長押しで写真アプリに保存)':'')
  modal.innerHTML='<div class="shareMenu" role="dialog" aria-label="記録をシェア"><h3>記録をシェア</h3>'+
   '<img id="poster" alt="'+data.result+'の共有画像" hidden>'+
-  '<a class="sub" id="tweet" hidden target="_blank" rel="noopener noreferrer">Xでシェア</a>'+
-  '<button class="sub" id="sendCard" hidden>その他のアプリでシェア</button>'+
+  '<p id="shareHint" role="status">画像を作成中…</p>'+
+  '<a class="sub" id="tweet" target="_blank" rel="noopener noreferrer">Xでシェア</a>'+
+  (nativeShare?'<button class="sub" id="sendCard" hidden>その他のアプリでシェア</button>':'')+
   '<a class="sub" id="downloadCard" hidden>画像を保存</a>'+
-  '<p id="shareHint" role="status">画像を作成中…</p><button class="primary" id="shareBack">戻る</button></div>'
+  '<button class="primary" id="shareBack">戻る</button></div>'
  const img=$('#poster'),saveLink=$('#downloadCard'),send=$('#sendCard'),hint=$('#shareHint')
- const tweet=$('#tweet')
- tweet.href=intent
+ $('#tweet').href='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text})
  let url
  $('#shareBack').onclick=()=>{if(url)URL.revokeObjectURL(url);modal.innerHTML=prev}
- const plain={text:data.text}
- function enableShare(payload){
-  if(!navigator.share)return
+ function enableShare(files){
+  if(!send)return
+  if(!files)send.textContent='記録とリンクを共有'
   send.hidden=false
   send.onclick=async()=>{
-   try{await navigator.share(payload)}
-   catch(e){if(e.name!=='AbortError')hint.textContent='共有できませんでした。画像を保存してお使いください。'}
+   if(url)hint.textContent=promptText
+   try{await navigator.share(files?{files}:{text:data.text})}
+   catch(e){
+    if(e.name!=='AbortError')hint.textContent=url?'共有できませんでした\n画像を保存してお使いください':'共有できませんでした'
+   }
   }
  }
  poster(data).then(blob=>{
@@ -823,31 +835,16 @@ function shareRecord(){
   img.src=saveLink.href=url=URL.createObjectURL(blob)
   saveLink.download='hoi-'+(data.endless?'endless-'+data.wins:'stage5')+'.png'
   img.hidden=saveLink.hidden=false
-  let fileData
+  hint.textContent=promptText
+  saveLink.onclick=()=>{hint.textContent=promptText}
+  if(!send)return
+  let files
   try{
-   const files=[new File([blob],saveLink.download,{type:'image/png'})]
-   if(navigator.canShare?.({files}))fileData={files}
+   const images=[new File([blob],saveLink.download,{type:'image/png'})]
+   if(navigator.canShare?.({files:images}))files=images
   }catch{}
-  tweet.hidden=false
-  if(fileData&&navigator.share){
-   tweet.textContent='Xでシェア（画像付き）'
-   tweet.onclick=async e=>{
-    e.preventDefault()
-    const post={...fileData,...plain}
-    hint.textContent='共有先でXを選んでください'
-    try{await navigator.share(navigator.canShare(post)?post:fileData)}
-    catch(err){
-     if(err.name==='AbortError')return
-     tweet.onclick=null;tweet.textContent='Xでシェア（本文のみ）'
-     hint.textContent='画像を保存して、Xで添付してください'
-    }
-   }
-  }else tweet.textContent='Xでシェア（本文のみ）'
-  enableShare(fileData||plain)
-  if(!fileData)send.textContent='記録とリンクを共有'
-  hint.textContent=''
-  saveLink.onclick=()=>{hint.textContent='写真アプリに保存するには\n上の画像を長押ししてください'}
- }).catch(()=>{tweet.hidden=false;hint.textContent='画像を作成できませんでした';send.textContent='記録とリンクを共有';enableShare(plain)})
+  enableShare(files)
+ }).catch(()=>{if(img.isConnected){hint.textContent='画像を作成できませんでした';enableShare()}})
 }
 
 function world(){
@@ -1687,7 +1684,7 @@ box.onpointermove=move
 box.onpointerup=e=>{move(e);release(e)}
 box.onpointercancel=release
 box.onlostpointercapture=release
-box.oncontextmenu=e=>e.preventDefault()
+box.oncontextmenu=e=>{if(e.target.id!=='poster')e.preventDefault()}
 document.addEventListener('click',e=>{
  const b=e.target.closest('button')
  if(!b||['pause','trySlap','tryWhistle'].includes(b.dataset.do)||b.disabled||!box.contains(b)||performance.now()<suppress||(b.dataset.key!==undefined&&e.detail!==0))return
@@ -1759,4 +1756,5 @@ startupNotice()
 
 
 </script></html>
+
 
