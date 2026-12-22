@@ -9,7 +9,7 @@ button{color:inherit;font:inherit;cursor:pointer;background:white;border:2px sol
 button:active{translate:0 3px;}
 svg{width:100%;display:block;overflow:visible;pointer-events:none}
 header{position:absolute;inset:0 4% auto;height:10%;display:flex;align-items:center;gap:2.5%;justify-content:flex-end;z-index:4}
-header button,.nav{width:11.5cqw;aspect-ratio:1;border-radius:50%;padding:2cqw}
+header button,.nav,.speakerMark{width:11.5cqw;aspect-ratio:1;border-radius:50%;padding:2cqw}
 header span{margin-right:auto;display:flex;align-items:center;gap:1cqw;font-size:6cqw;letter-spacing:-.09em;font-weight:600}
 #stage{position:absolute;overflow:hidden;inset:10% 0 0;text-align:center}
 h1{font-size:6.3cqw;margin:0;letter-spacing:.08em;font-weight:600;position:absolute;top:4%;width:100%}
@@ -76,9 +76,12 @@ h3{font-size:7cqw;margin:0 0 4cqw;-webkit-text-stroke:.2cqw}
 .mix label{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:1cqw;text-align:left;font-size:4.4cqw;margin-top:2.4cqw}
 .mix input[type=number]{font:inherit;font-size:max(16px,4cqw);color:inherit;background:white;border:1.5px solid;border-radius:1.5cqw;width:21cqw;padding:1cqw;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
 .mix input[type=range]{width:100%;margin:0;accent-color:var(--k);height:6cqw}
-.audioToggle{width:100%;align-items:center;padding:3cqw 0;font-size:4.5cqw;border:0;border-bottom:2px dashed #ddd;border-radius:0}
-.audioToggle span{padding:1cqw 3cqw;border-radius:5cqw;background:#eee}
-.audioToggle[aria-pressed=true] span{color:white;background:var(--k)}
+.mix .audioToggle{display:flex;align-items:center;justify-content:space-between;width:100%;padding:3cqw 0;margin:0;font-size:4.5cqw;border-bottom:2px dashed #ddd;cursor:pointer}
+.audioToggle input{appearance:none;-webkit-appearance:none;margin:0;background:white;color:var(--k);width:6cqw;height:6cqw;border:2px solid;border-radius:.75cqw;display:grid;place-items:center;cursor:pointer}
+.audioToggle input:checked::before{content:"";width:54%;height:28%;border-left:.75cqw solid;border-bottom:.75cqw solid;transform:translateY(-12%) rotate(-45deg)}
+.rules .soundLine{display:flex;align-items:center;justify-content:center;gap:1.4cqw;white-space:nowrap}
+.speakerMark{display:inline-grid;place-items:center;border:2px solid;background:white}
+.practiceHelp svg{display:inline-block;width:5.4cqw;vertical-align:-.12em;margin:0 1.4cqw}
 .mixTest{display:flex;gap:1.5cqw}
 .mixTest button{flex:1;min-width:0}
 .mix p{font-size:3.6cqw;line-height:1.4;margin:1cqw 0}
@@ -978,6 +981,15 @@ function openGame(){
  levelMenu()
  try{rulesSeen=rulesSeen||localStorage.hoiRulesSeen==='1'}catch{}
  if(!rulesSeen)showRules()
+ else recommendSound()
+}
+let recommended=false
+function recommendSound(){
+ if(recommended)return
+ try{if(sessionStorage.hoiSoundNoticeV2==='1')return}catch{}
+ overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="soundTitle"><h3 id="soundTitle">音あり推奨</h3><p class="soundLine">音量調節は<span class="speakerMark" role="img" aria-label="スピーカーボタン">'+icon('sound')+'</span>でできます</p><button class="primary" data-do="close">とじる</button></div>')
+ recommended=true
+ try{sessionStorage.hoiSoundNoticeV2='1'}catch{}
 }
 function showRules(){
  overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="rulesTitle"><h3 id="rulesTitle">ルール</h3><p>普通のあっち向いてほいです<br><strong>ただし</strong><br>相手が違う方向を向いたら<br>ビンタで向きを正してください</p><button class="primary" data-do="close">とじる</button></div>')
@@ -1081,15 +1093,23 @@ function background(){
 }
 function soundSettings(){
  $('#sheet')?.remove()
- const toggle=(id,label,off)=>'<button class="row audioToggle" data-do="'+id+'" aria-pressed="'+off+'">'+label+'<span>'+(off?'オン':'オフ')+'</span></button>'
- overlay('<div class="settings mix" role="dialog" aria-label="音の設定"><h3>音の設定</h3>'+
-  toggle('music','BGMミュート',!music)+toggle('allMute','全音ミュート',muted)+
+ const toggle=(id,label,off)=>'<label class="row audioToggle">'+label+'<input type="checkbox" id="'+id+'" '+(off?'checked':'')+'></label>'
+ overlay('<div class="settings mix" role="dialog" aria-label="音量調節"><h3>音量調節</h3>'+
+  toggle('music','BGMミュート',!music)+toggle('allMute','全ミュート',muted)+
   '<label>BGM音量<input type="number" id="num-bgm" aria-label="BGMの音量" inputmode="numeric" min="0" max="200" value="'+levels.bgm+'">%</label>'+
   '<input type="range" id="vol-bgm" aria-label="BGMの調整" min="0" max="200" value="'+levels.bgm+'">'+
   '<label>効果音音量<input type="number" id="num-effects" aria-label="効果音の音量" inputmode="numeric" min="0" max="200" value="'+levels.effects+'">%</label>'+
   '<input type="range" id="vol-effects" aria-label="効果音の調整" min="0" max="200" value="'+levels.effects+'">'+
   '<button class="primary" data-do="close">とじる</button></div>')
  bindVolume('bgm');bindVolume('effects')
+ $('#music').onchange=e=>{
+  music=!e.target.checked;resetMusic()
+  try{localStorage.hoiMusic=music?'1':'0'}catch{}
+  topbar();buttonSound()
+ }
+ $('#allMute').onchange=e=>{
+  muted=e.target.checked;resetMusic();audio();save();topbar();if(!muted)buttonSound()
+ }
 }
 const clickPCM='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AQABAAEAAQAAAAAAAAAAAP/////9//3//P/8//v/+//6//r/+v/6//r/+v/6//r/+v/6//v/+//8//z//f/9//7//v//////AAAAAAEAAQABAAEAAgACAAIAAgACAAIAAgACAAMAAwADAAMAAwADAAQABAAFAAUABwAHAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEQARABEAEQAQABAAEAAQABAAEAAPAA8ADgAOAA4ADgANAA0ADAAMAAsACwAKAAoACQAJAAcABwAFAAUAAgACAAAAAAD9//3/+v/6//b/9v/z//P/8P/w/+z/7P/p/+n/5v/m/+P/4//h/+H/3//f/93/3f/b/9v/2v/a/9n/2f/Z/9n/2f/Z/9r/2v/b/9v/3f/d/9//3//i/+L/5f/l/+j/6P/s/+z/8P/w//T/9P/5//n//v/+/wMAAwAIAAgADQANABIAEgAXABcAHAAcACEAIQAlACUAKQApAC0ALQAwADAAMgAyADMAMwA0ADQANAA0ADQANAAyADIAMAAwAC0ALQApACkAJQAlACAAIAAbABsAFQAVAA8ADwAJAAkAAwADAP3//f/3//f/8f/x/+v/6//m/+b/4f/h/9z/3P/X/9f/0//T/9D/0P/N/83/y//L/8n/yf/J/8n/yf/J/8n/yf/L/8v/zf/N/9D/0P/U/9T/2P/Y/93/3f/j/+P/6P/o/+7/7v/0//T/+//7/wEAAQAHAAcADAAMABIAEgAXABcAGwAbACAAIAAjACMAJgAmACkAKQArACsALAAsAC0ALQAtAC0ALQAtACsAKwApACkAJwAnACQAJAAhACEAHQAdABkAGQAUABQAEAAQAAsACwAGAAYAAgACAP3//f/4//j/9P/0//D/8P/s/+z/6f/p/+b/5v/k/+T/4v/i/+H/4f/h/+H/4f/h/+H/4f/j/+P/5P/k/+b/5v/o/+j/6//r/+3/7f/w//D/8//z//X/9f/4//j/+//7//7//v8BAAEABQAFAAgACAALAAsADgAOABIAEgAUABQAFwAXABkAGQAaABoAGwAbABsAGwAaABoAGQAZABcAFwAUABQAEQARAA4ADgAKAAoABwAHAAMAAwD//////P/8//j/+P/1//X/8v/y/+//7//t/+3/6//r/+n/6f/o/+j/5//n/+f/5//n/+f/6P/o/+n/6f/q/+r/7P/s/+//7//y//L/9f/1//j/+P/8//z/AAAAAAMAAwAHAAcACgAKAA0ADQAQABAAEgASABQAFAAVABUAFgAWABYAFgAVABUAFAAUABMAEwARABEADgAOAAsACwAIAAgABQAFAAIAAgD/////+//7//j/+P/1//X/8//z//D/8P/u/+7/7f/t/+z/7P/r/+v/6//r/+v/6//r/+v/7P/s/+3/7f/u/+7/8P/w//L/8v/0//T/9v/2//n/+f/7//v//v/+/wEAAQADAAMABgAGAAgACAALAAsADQANAA8ADwAQABAAEQARABIAEgASABIAEgASABIAEgARABEAEAAQAA8ADwANAA0ACwALAAkACQAHAAcABQAFAAIAAgAAAAAA/v/+//z//P/6//r/+P/4//f/9//1//X/9P/0//T/9P/z//P/8//z//P/8//0//T/9f/1//b/9v/3//f/+f/5//v/+//9//3//////wEAAQAEAAQABgAGAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEAAQABAAEAAPAA8ADgAOAA0ADQALAAsACQAJAAgACAAFAAUAAwADAAEAAQD//////f/9//r/+v/4//j/9v/2//T/9P/y//L/8P/w/+7/7v/t/+3/7P/s/+v/6//r/+v/6v/q/+v/6//r/+v/7f/t/+7/7v/w//D/8v/y//T/9P/3//f/+v/6//3//f//////AgACAAUABQAHAAcACgAKAAwADAAOAA4ADwAPABAAEAARABEAEgASABMAEwATABMAEgASABIAEgARABEAEAAQAA8ADwANAA0ACwALAAkACQAGAAYABAAEAAEAAQD+//7//P/8//n/+f/3//f/9P/0//L/8v/x//H/7//v/+//7//u/+7/7v/u/+//7//w//D/8f/x//P/8//1//X/9//3//n/+f/8//z//v/+/wEAAQADAAMABQAFAAgACAAKAAoACwALAA0ADQAOAA4ADwAPABAAEAAQABAAEAAQABAAEAAQABAADwAPAA4ADgAMAAwACgAKAAgACAAGAAYABAAEAAEAAQD//////P/8//r/+v/3//f/9f/1//T/9P/y//L/8f/x//D/8P/w//D/8P/w//H/8f/y//L/8//z//X/9f/2//b/+P/4//v/+//9//3//////wEAAQADAAMABQAFAAcABwAIAAgACgAKAAsACwAMAAwADQANAA4ADgAOAA4ADgAOAA4ADgANAA0ADAAMAAsACwAKAAoACAAIAAYABgAEAAQAAQABAP/////8//z/+v/6//j/+P/1//X/8//z//L/8v/w//D/8P/w/+//7//v/+//7//v//D/8P/y//L/8//z//X/9f/3//f/+v/6//z//P//////AQABAAQABAAGAAYACQAJAAsACwANAA0ADwAPABAAEAARABEAEgASABIAEgASABIAEgASABEAEQAQABAADwAPAA0ADQAKAAoACAAIAAUABQACAAIA//////v/+//4//j/9f/1//L/8v/v/+//7f/t/+v/6//p/+n/6f/p/+j/6P/p/+n/6f/p/+v/6//t/+3/7//v//L/8v/1//X/+P/4//z//P//////AgACAAYABgAJAAkADAAMAA8ADwASABIAFAAUABUAFQAXABcAGAAYABgAGAAYABgAFwAXABYAFgAVABUAEwATABAAEAANAA0ACgAKAAcABwADAAMA//////v/+//3//f/9P/0//D/8P/u/+7/6//r/+n/6f/o/+j/5//n/+f/5//n/+f/6P/o/+r/6v/s/+z/7//v//L/8v/1//X/+f/5//3//f8AAAAABAAEAAgACAALAAsADgAOABEAEQATABMAFQAVABcAFwAYABgAGQAZABkAGQAYABgAFwAXABYAFgAUABQAEQARAA4ADgALAAsABwAHAAQABAAAAAAA/P/8//j/+P/0//T/8f/x/+7/7v/r/+v/6f/p/+f/5//m/+b/5v/m/+b/5v/n/+f/6P/o/+v/6//t/+3/8P/w//P/8//3//f/+v/6//7//v8CAAIABQAFAAkACQAMAAwADwAPABEAEQAUABQAFQAVABcAFwAXABcAGAAYABgAGAAXABcAFgAWABQAFAASABIADwAPAAwADAAJAAkABQAFAAEAAQD+//7/+v/6//b/9v/z//P/8P/w/+3/7f/r/+v/6f/p/+j/6P/n/+f/6P/o/+j/6P/q/+r/6//r/+7/7v/w//D/8//z//f/9//6//r//v/+/wEAAQAFAAUACAAIAAwADAAOAA4AEQARABMAEwAVABUAFgAWABcAFwAXABcAFwAXABcAFwAWABYAFAAUABIAEgAPAA8ADQANAAkACQAGAAYAAwADAP/////7//v/+P/4//X/9f/y//L/7//v/+3/7f/r/+v/6v/q/+r/6v/q/+r/6v/q/+v/6//t/+3/7//v//H/8f/0//T/9//3//r/+v/+//7/AQABAAQABAAHAAcACgAKAAwADAAPAA8AEAAQABIAEgATABMAFAAUABQAFAAUABQAEwATABIAEgAQABAADgAOAAwADAAJAAkABwAHAAQABAAAAAAA/f/9//r/+v/3//f/9P/0//L/8v/w//D/7v/u/+3/7f/s/+z/6//r/+z/7P/s/+z/7v/u/+//7//x//H/9P/0//b/9v/5//n//P/8//////8CAAIABQAFAAgACAAKAAoADQANAA4ADgAQABAAEQARABIAEgASABIAEgASABIAEgARABEAEAAQAA4ADgAMAAwACgAKAAgACAAFAAUAAwADAAAAAAD9//3/+//7//j/+P/1//X/8//z//H/8f/w//D/7//v/+7/7v/u/+7/7v/u/+//7//w//D/8v/y//T/9P/2//b/+P/4//v/+//9//3/AAAAAAMAAwAFAAUACAAIAAoACgAMAAwADgAOAA8ADwAQABAAEQARABEAEQARABEAEAAQABAAEAAOAA4ADQANAAsACwAJAAkABwAHAAUABQACAAIAAAAAAP3//f/7//v/+f/5//b/9v/0//T/8//z//H/8f/w//D/8P/w/+//7//w//D/8P/w//H/8f/y//L/9P/0//b/9v/4//j/+v/6//3//f//////AgACAAQABAAGAAYACAAIAAoACgALAAsADAAMAA0ADQAOAA4ADgAOAA4ADgAOAA4ADQANAAwADAALAAsACQAJAAgACAAGAAYABAAEAAIAAgAAAAAA/v/+//z//P/6//r/+P/4//f/9//1//X/9P/0//P/8//z//P/8//z//P/8//z//P/9P/0//X/9f/2//b/+P/4//r/+v/8//z//v/+/wAAAAACAAIAAwADAAUABQAHAAcACAAIAAoACgALAAsACwALAAwADAAMAAwADAAMAAwADAALAAsACgAKAAkACQAIAAgABwAHAAUABQAEAAQAAgACAAAAAAD//////f/9//v/+//6//r/+f/5//j/+P/3//f/9v/2//b/9v/1//X/9f/1//b/9v/2//b/9//3//j/+P/5//n/+v/6//z//P/9//3//////wAAAAACAAIAAwADAAQABAAFAAUABgAGAAcABwAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgABwAHAAYABgAFAAUABAAEAAMAAwACAAIAAQABAAAAAAD//////v/+//3//f/8//z/+//7//v/+//6//r/+v/6//r/+v/6//r/+v/6//r/+v/6//r/+//7//z//P/8//z//f/9//7//v//////AAAAAAEAAQACAAIAAgACAAMAAwAEAAQABAAEAAUABQAFAAUABQAFAAUABQAFAAUABQAFAAQABAAEAAQAAwADAAMAAwACAAIAAQABAAEAAQAAAAAA///////////+//7//v/+//3//f/9//3//P/8//z//P/8//z//P/8//z//P/9//3//f/9//3//f/+//7//v/+////////////AAAAAAAAAAABAAEAAQABAAIAAgACAAIAAgACAAMAAwADAAMAAwADAAMAAwADAAMAAwADAAMAAwACAAIAAgACAAIAAgABAAEAAQABAAAAAAAAAAAAAAAAAP///////////v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v////////////////8AAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAP////////////////////////////////7//v/+//7//v/+//7//v////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAA////////////////////////////////////////////////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////////////////////////////////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP//////////////////////////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//////////////////////////////////////////////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD///////////////////////////////////////////////////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////////////////////////////////////////////////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP///////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 let buttonBuffer
@@ -1363,7 +1383,7 @@ function topbar(){
  if(['home','levels','first','choose','tie','win','loss','foulLoss','end','free'].includes(phase))rim()
  background()
  if(phase==='levels'){
-  header.innerHTML='<button class="backGame" data-do="home">ゲーム選択に戻る</button>'+'<button data-do="soundSettings" aria-label="音の設定">'+icon(muted?'mute':'sound')+'</button>'+btn('cup','実績')
+  header.innerHTML='<button class="backGame" data-do="home">ゲーム選択に戻る</button>'+'<button data-do="soundSettings" aria-label="音量調節">'+icon(muted?'mute':'sound')+'</button>'+btn('cup','実績')
   return
  }
  if(phase==='home'){
@@ -1529,7 +1549,11 @@ function go(p){
  phase=p
  topbar();let next=s=>()=>go(s),pair=s=>rhythm('pair',next(s)),long=s=>rhythm('long',next(s))
 switch(p){
-case 'free':scene('','<div class="practiceHelp"><strong>ビンタ</strong><br>スマホ → スワイプ<br>パソコン → ドラッグ</div>');break
+case 'free':{
+ const arrow='<svg viewBox="0 0 24 20" aria-hidden="true"><path fill="currentColor" d="M1 6H12V1L23 10L12 19V14H1Z"/></svg>'
+ scene('','<div class="practiceHelp"><strong>ビンタ方法</strong><br>スマホ'+arrow+'スワイプ<br>パソコン'+arrow+'ドラッグ</div>')
+ break
+}
 case 'start':stageOneTurn=0;newBest=false;stageSlaps=0;handRun.reset();dirRun.reset();score=0;stats.plays++;save();go('first');break
 case 'first':scene('さいしょは',hand(0)+hand(0,true));pair('rock');break
 case 'rock':scene('グー!!',hand(0,false,0,true)+hand(0,true,0,true));long('choose');break
@@ -1700,7 +1724,12 @@ case 'plus':debugTempo(bpm+1);break
 case 'reset':tempo(100);manual=false;$('#manual').checked=false;break
 case 'preview':preview();break
 case 'sample':$('#file').click();break
-case 'close':silence();$('#sheet').remove();topbar();break
+case 'close':{
+ const fromRules=!!$('#rulesTitle')
+ silence();$('#sheet').remove();topbar()
+ if(fromRules)recommendSound()
+ break
+}
 case 'home':home();break
 case 'levels':levelMenu();break
 case 'rules':showRules();break
@@ -1711,26 +1740,14 @@ case 'pause':pause();break
 case 'resume':resume();break
 case 'start':launch(currentLevel);break
 case 'soundSettings':soundSettings();break
-case 'music':
- music=!music;resetMusic()
- try{localStorage.hoiMusic=music?'1':'0'}catch{}
- topbar();soundSettings();break
-case 'allMute':muted=!muted;resetMusic();audio();save();topbar();soundSettings();if(!muted)buttonSound();break}}
+}}
 function startupNotice(){
  const ua=navigator.userAgent
  const embedded=/Line\/|Instagram|FBAN|FBAV|FB_IAB|MessengerForiOS|TikTok|BytedanceWebview|Twitter(?:Android| for iPhone)|; wv\)/i.test(ua)||
   (/iPhone|iPad|iPod/.test(ua)&&/AppleWebKit/.test(ua)&&!/Safari|CriOS|FxiOS|EdgiOS/.test(ua)&&!navigator.standalone)
- let sound=true
- try{sound=sessionStorage.hoiSoundNotice!=='1'}catch{}
- function recommend(){
-  $('#sheet')?.remove()
-  if(!sound)return
-  overlay('<div class="notice" role="dialog" aria-modal="true"><h3>音を出して遊ぶのがおすすめ</h3><p>笛のリズムが合図です。<br>音量はステージ選択画面で<br>調整できます。</p><button class="primary" data-do="close">ゲーム選択へ</button></div>')
-  try{sessionStorage.hoiSoundNotice='1'}catch{}
- }
- if(!embedded)return recommend()
+ if(!embedded)return
  overlay('<div class="notice" role="dialog" aria-modal="true"><h3>ブラウザで開いてください</h3><p>アプリ内ではスワイプすると<br>画面がずれることがあります。<br>メニューからSafariやChromeで<br>開くのがおすすめです。</p><button class="primary" id="copyUrl">URLをコピー</button><button class="sub" id="continueHere">このまま遊ぶ</button></div>')
- $('#continueHere').onclick=recommend
+ $('#continueHere').onclick=()=>$('#sheet')?.remove()
  $('#copyUrl').onclick=async e=>{
   const b=e.currentTarget
   try{await navigator.clipboard.writeText(gameLink);b.textContent='コピーしました'}
