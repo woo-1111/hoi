@@ -524,7 +524,7 @@ function round(r,tie=false){
  })
 }
 function beginInput(r,step){
- r.n++;r.step=step;r.value=-1;r.sent=false;r.remoteHit=-1
+ r.canShowLate=false;r.n++;r.step=step;r.value=-1;r.sent=false;r.remoteHit=-1
 }
 function replayEarly(r){
  if(r.earlyHit?.n===r.n){
@@ -627,6 +627,10 @@ function incomingSlap(dir,demo){
 function netSwipe(r,dir){
  if(!r||['wait','start','result'].includes(r.step))return
  countSlap()
+ if(r.canShowLate){
+  const label=stage.querySelector('.pointReason')
+  if(label)label.textContent='ビンタが遅かった'
+ }
  const active=!r.sent&&performance.now()<endTime&&['rps','direct','hoi','intro','show'].includes(r.step)
  if(active){
   if(r.step!=='hoi'||!r.attack||r.look===r.aim)r.foul=true
@@ -667,6 +671,7 @@ function outcome(r,b,foul){
  return [(why==='matched'||why==='corrected')===r.attack?1:-1,why]
 }
 function renderPoint(r,delta,why){
+ r.canShowLate=delta<0&&why==='missed'
  const reason=pointReasons[why][delta+1]
  const narration=typeof reason==='function'?reason(r.aim):reason
  rim()
@@ -810,12 +815,12 @@ function shareRecord(){
  modal.innerHTML='<div class="shareMenu" role="dialog" aria-label="記録をシェア"><h3>記録をシェア</h3>'+
   '<img id="poster" alt="'+data.result+'の共有画像" hidden>'+
   '<p id="shareHint" role="status">画像を作成中…</p>'+
-  '<a class="sub" id="tweet" target="_blank" rel="noopener noreferrer">Xでシェア</a>'+
-  (nativeShare?'<button class="sub" id="sendCard" hidden>その他のアプリでシェア</button>':'')+
+  '<a class="sub" id="tweet" target="_blank" rel="noopener noreferrer">Ｘ(エックス)でシェア</a>'+
+  (nativeShare?'<button class="sub" id="sendCard" hidden>インスタなどでシェア</button>':'')+
   '<a class="sub" id="downloadCard" hidden>画像を保存</a>'+
   '<button class="primary" id="shareBack">戻る</button></div>'
  const img=$('#poster'),saveLink=$('#downloadCard'),send=$('#sendCard'),hint=$('#shareHint')
- $('#tweet').href='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text})
+ $('#tweet').href='https://twitter.com/intent/tweet?'+new URLSearchParams({text:data.text+'?openExternalBrowser=1'})
  let url
  $('#shareBack').onclick=()=>{if(url)URL.revokeObjectURL(url);modal.innerHTML=prev}
  function enableShare(files){
@@ -983,10 +988,10 @@ function openGame(){
 let recommended=false
 function recommendSound(){
  if(recommended)return
- try{if(sessionStorage.hoiSoundNoticeV2==='1')return}catch{}
+ try{if(localStorage.hoiSoundNoticeV2==='1')return}catch{}
  overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="soundTitle"><h3 id="soundTitle">音あり推奨</h3><p class="soundLine">音量調節は<span class="speakerMark" role="img" aria-label="スピーカーボタン">'+icon('sound')+'</span>でできます</p><button class="primary" data-do="close">とじる</button></div>')
  recommended=true
- try{sessionStorage.hoiSoundNoticeV2='1'}catch{}
+ try{localStorage.hoiSoundNoticeV2='1'}catch{}
 }
 function showRules(){
  overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="rulesTitle"><h3 id="rulesTitle">ルール</h3><p>普通のあっち向いてほいです<br><strong>ただし</strong><br>相手が違う方向を向いたら<br>ビンタで向きを正してください</p><button class="primary" data-do="close">とじる</button></div>')
@@ -1479,7 +1484,7 @@ function checkFeint(){
  else if(earlyLook!==pick)look=pick
  else if(look===pick)look=(pick+1+random(3))%4
 }
-let newBest=false,finalLook=-1,stageSlaps=0,afterSlapWindow=false,lateInput=false
+let newBest=false,finalLook=-1,stageSlaps=0,afterSlapWindow=false
 // Use gameplay time so a pause freezes both the expression and the beat.
 function recoverFace(dir,ms=440){
  const original=stage.querySelector('.face')
@@ -1511,7 +1516,7 @@ function playSlap(dir){
  recoverFace(dir)
  const legal=phase==='slap'
  const finished=phase==='loss'||phase==='foulLoss'||phase==='win'||phase==='safe'
- if(phase==='loss'&&afterSlapWindow)reason='ビンタが遅かった'
+ if(phase==='loss'&&afterSlapWindow&&finalLook<0)reason='ビンタが遅かった'
  if(legal)finalLook=dir
  else if(!finished&&phase!=='foul'){
   const fooled=phase==='matched'&&attack&&earlyLook>=0&&earlyLook!==target&&look===target
@@ -1530,7 +1535,7 @@ function playSlap(dir){
  if(phase==='foul'||legal)impactTitle(dir)
 }
 function resolveSlaps(){
- if(lateInput&&finalLook!==target)return lose('ビンタが遅かった')
+
  if(finalLook<0)return lose('ビンタで方向を正してやろう')
  if(finalLook!==target)return lose('ビンタの方向を間違えた')
  
@@ -1594,7 +1599,7 @@ case 'matched':
  reason='相手が向いた方向を指せた'
  long('win');break
 case 'slap':
- finalLook=-1;lateInput=false
+ finalLook=-1
  scene('ほい!!',hand(3,true,target)+bar(true),'',look)
  rhythm('pair',resolveSlaps)
  break
@@ -1669,7 +1674,7 @@ function move(e){
  swipe=dir
  if(phase==='slap'&&performance.now()>=endTime){
   // A delayed timer must never turn an expired input into a valid correction.
-  lateInput=true;countSlap()
+  countSlap()
   recoverFace(dir)
   if(currentLevel!==FREE)stageSlaps++
   sound(false,true)
@@ -1738,13 +1743,18 @@ case 'resume':resume();break
 case 'start':launch(currentLevel);break
 case 'soundSettings':soundSettings();break
 }}
+function storageNotice(){
+ try{if(localStorage.hoiStorageNotice==='1')return}catch{}
+ overlay('<div class="notice" role="dialog" aria-modal="true"><p>データはブラウザごとに保存されます</p><button class="primary" data-do="close">とじる</button></div>')
+ try{localStorage.hoiStorageNotice='1'}catch{}
+}
 function startupNotice(){
  const ua=navigator.userAgent
  const embedded=/Line\/|Instagram|FBAN|FBAV|FB_IAB|MessengerForiOS|TikTok|BytedanceWebview|Twitter(?:Android| for iPhone)|; wv\)/i.test(ua)||
   (/iPhone|iPad|iPod/.test(ua)&&/AppleWebKit/.test(ua)&&!/Safari|CriOS|FxiOS|EdgiOS/.test(ua)&&!navigator.standalone)
- if(!embedded)return
- overlay('<div class="notice" role="dialog" aria-modal="true"><h3>ブラウザで開いてください</h3><p>アプリ内ではスワイプすると<br>画面がずれることがあります。<br>メニューからSafariやChromeで<br>開くのがおすすめです。</p><button class="primary" id="copyUrl">URLをコピー</button><button class="sub" id="continueHere">このまま遊ぶ</button></div>')
- $('#continueHere').onclick=()=>$('#sheet')?.remove()
+ if(!embedded)return storageNotice()
+ overlay('<div class="notice" role="dialog" aria-modal="true"><h3>ブラウザで開いてください</h3><p>アプリ内ではスワイプすると<br>画面がずれる場合があります<br>その場合はSafariやChromeなどの<br>ブラウザアプリで開いてください</p><button class="primary" id="copyUrl">URLをコピー</button><button class="sub" id="continueHere">このまま遊ぶ</button></div>')
+ $('#continueHere').onclick=()=>{$('#sheet')?.remove();storageNotice()}
  $('#copyUrl').onclick=async e=>{
   const b=e.currentTarget
   try{await navigator.clipboard.writeText(gameLink);b.textContent='コピーしました'}
@@ -1756,5 +1766,6 @@ startupNotice()
 
 
 </script></html>
+
 
 
