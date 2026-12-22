@@ -105,6 +105,9 @@ header .backGame{width:auto;aspect-ratio:auto;padding:1.9cqw 3.2cqw;font-size:3.
 
 .onlineNote{font-size:3.3cqw}
 .surveyPrompt p{font-weight:600}
+#openForm{border:2px solid var(--k);background:white}
+#openForm:active{translate:0 3px}
+.pv.facePlan .pvRow{grid-template-columns:1.2fr 1.25fr repeat(4,1fr)}
 .thanks h3{font-size:5.1cqw;letter-spacing:0}
 .override{position:absolute;margin:0;bottom:2%;width:100%;font-size:3.6cqw}
 .debug{display:flex;justify-content:center;align-items:center;gap:1.3cqw;font-size:3.65cqw}
@@ -960,7 +963,7 @@ function beginSurvey(){
   try{localStorage[savePrefix+'hoiSurveyTicket']=surveyTicket}catch{}
  }
  stop()
- overlay('<div class="surveyPrompt" role="dialog" aria-modal="true"><h3>アンケート</h3><p>自動入力された確認コードは変更せず、送信後にこの画面へ戻ってください。<br>どの回答でも解放されます。</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" target="_blank" rel="noopener noreferrer">フォームを開く</a><p id="surveyStatus" role="status"></p><button class="primary" data-do="verifyAnswer">回答を確認する</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
+ overlay('<div class="surveyPrompt" role="dialog" aria-modal="true"><h3>アンケート</h3><p>アンケート送信後に<br>この画面に戻ってきてください</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" target="_blank" rel="noopener noreferrer">回答する</a><p id="surveyStatus" role="status"></p><button class="primary" data-do="verifyAnswer">回答を確認する</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
  const link=$('#openForm')
  link.href=prefill.replace('HOI_TICKET',surveyTicket)
  link.onclick=()=>{link.dataset.pending='1'}
@@ -984,7 +987,7 @@ async function verifyAnswer(button){
   const data=await res.json()
   if(!button.isConnected)return
   if(data.confirmed===true)return unlockSurvey()
-  status.textContent='まだ回答を確認できません。送信後、少し待って再確認してください。'
+  status.innerHTML='まだ回答を確認できていません<br>少し待って再確認してください'
  }catch{status.textContent='通信に失敗しました。もう一度お試しください。'}
  finally{clearTimeout(timer);button.disabled=false}
 }
@@ -1301,42 +1304,53 @@ if(debugMode)try{
 function pvHand(){
  return debugMode?(pvHands.get(currentLevel+':'+score)??-1):-1
 }
-function pvMenu(){
+const pvFaces=new Map()
+if(debugMode)try{
+ for(const pair of JSON.parse(localStorage.getItem(savePrefix+'faces')||'[]')){
+  if(Array.isArray(pair)&&/^[1-57]:\d+$/.test(pair[0])&&[0,1,2,3].includes(pair[1]))pvFaces.set(...pair)
+ }
+}catch{}
+function pvFace(){
+ return debugMode?(pvFaces.get(currentLevel+':'+score)??-1):-1
+}
+function pvMenu(face=false){
+ const plan=face?pvFaces:pvHands
+ const hint=face?'方向を指定した勝数ではフェイントなし':'勝数が変わるまで同じ手を出します'
  silence();$('#sheet')?.remove()
- overlay('<div class="settings pv"><h3>相手の手</h3><select id="pvStage" aria-label="撮影ステージ">'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'</option>').join('')+'</select>'+
- '<p>自分の勝数ごとに相手の手を指定できます<br>0勝は開始時です。通常で元の動きに戻ります</p>'+
+ overlay('<div class="settings pv'+(face?' facePlan':'')+'"><h3>'+(face?'相手の顔の向き':'相手の手')+'</h3><select id="pvStage" aria-label="撮影ステージ">'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'</option>').join('')+'</select>'+
+ '<p>自分の勝数ごとに'+(face?'顔の向き':'相手の手')+'を指定できます<br>0勝は開始時です。「通常」で元に戻ります</p>'+
  '<label id="pvEnd">勝数 <input type="number" min="0" step="1" inputmode="numeric" id="pvWins"> 勝</label><div id="pvRows"></div>'+
- '<p id="pvStatus" role="status">勝数が変わるまで同じ手を出します</p><button class="sub" id="pvClear">このステージを通常に戻す</button><button class="primary" data-do="mixBack">設定に戻る</button></div>')
+ '<p id="pvStatus" role="status">'+hint+'</p><button class="sub" id="pvClear">このステージを通常に戻す</button><button class="primary" data-do="mixBack">設定に戻る</button></div>')
  const level=$('#pvStage'),wins=$('#pvWins'),rows=$('#pvRows'),status=$('#pvStatus')
  level.value=pvStage;wins.value=pvWins
  function draw(){
   $('#pvEnd').hidden=pvStage!==ENDLESS
   const scores=pvStage===ENDLESS?[pvWins]:Array.from({length:Math.max(3,pvStage)},(_,i)=>i)
   rows.innerHTML=scores.map(i=>{
-   const key=pvStage+':'+i,choice=pvHands.get(key)??-1
-   return '<div class="pvRow" role="group" aria-label="'+i+'勝"><span>'+(pvStage===ENDLESS?'手':i+'勝')+'</span>'+['通常',...names].map((name,k)=>'<button data-pv="'+key+'" data-hand="'+(k-1)+'" aria-pressed="'+(choice===k-1)+'">'+name+'</button>').join('')+'</div>'
+   const key=pvStage+':'+i,choice=plan.get(key)??-1
+   return '<div class="pvRow" role="group" aria-label="'+i+'勝"><span>'+(pvStage===ENDLESS?(face?'顔':'手'):i+'勝')+'</span>'+['通常',...(face?dirs:names)].map((name,k)=>'<button data-pv="'+key+'" data-hand="'+(k-1)+'" aria-pressed="'+(choice===k-1)+'">'+name+'</button>').join('')+'</div>'
   }).join('')
  }
  function persist(){
-  try{localStorage.setItem(savePrefix+'hands',JSON.stringify([...pvHands]));status.textContent='このブラウザに保存しました'}
+  try{localStorage.setItem(savePrefix+(face?'faces':'hands'),JSON.stringify([...plan]));status.textContent='このブラウザに保存しました'}
   catch{status.textContent='保存できません。今回はこのまま使えます'}
   draw()
  }
- level.onchange=()=>{pvStage=+level.value;status.textContent='勝数が変わるまで同じ手を出します';draw()}
+ level.onchange=()=>{pvStage=+level.value;status.textContent=hint;draw()}
  wins.oninput=()=>{if(wins.value!==''&&Number.isSafeInteger(+wins.value)&&+wins.value>=0){pvWins=+wins.value;draw()}else rows.replaceChildren()}
  wins.onchange=()=>{wins.value=pvWins;draw()}
  rows.onclick=e=>{
   const b=e.target.closest('[data-pv]');if(!b)return
   const key=b.dataset.pv,hand=+b.dataset.hand
-  if(hand===-1)pvHands.delete(key);else pvHands.set(key,hand)
+  if(hand===-1)plan.delete(key);else plan.set(key,hand)
   persist()
  }
- $('#pvClear').onclick=()=>{for(const key of pvHands.keys())if(key.startsWith(pvStage+':'))pvHands.delete(key);persist()}
+ $('#pvClear').onclick=()=>{for(const key of plan.keys())if(key.startsWith(pvStage+':'))plan.delete(key);persist()}
  draw()
 }
 function settings(){
  if(!debugMode)return
- overlay('<div class="settings"><h3>デバッグ設定</h3><button class="sub" data-do="pv" style="margin:0 0 2cqw">PV撮影用・相手の手</button><button class="sub" data-do="mix" style="margin:0 0 3cqw">音量調整</button><div class="tune"><button data-do="minus">−</button><strong id="value"></strong><button data-do="plus">＋</button></div><input id="speed" type="range" min="50" max="300" step="1" aria-label="BPM"><p id="info"></p><label class="debug"><input type="checkbox" id="manual">通常ステージでこのBPMを使う</label><label class="debug unlockTest">デバッグ用の解放<select id="debugUntil"><option value="0">通常の進行</option>'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'まで</option>').join('')+'</select></label><div class="mix"><label>相手のビンタ速度<input id="hitNum" type="number" min="25" max="250" aria-label="相手のビンタ速度">%</label><input type="range" id="hitRate" min="25" max="250" aria-label="ビンタ速度を調整"><div class="mixTest"><button type="button">↑</button><button type="button">→</button><button type="button">↓</button><button type="button">←</button></div><p>矢印で試す（標準 100%）</p></div><button class="sub" data-do="reset">100 BPM に戻す</button><button class="sub" data-do="sample">笛の音源を選ぶ</button><input hidden type="file" id="file" accept="audio/*,.mp3,.wav"><p id="sampleName"></p><button class="sub" data-do="preview">ピッピッピーを試聴</button><button class="primary" data-do="close">決定</button></div>')
+ overlay('<div class="settings"><h3>デバッグ設定</h3><button class="sub" data-do="pv" style="margin:0 0 2cqw">PV撮影用・相手の手</button><button class="sub" data-do="pvFace" style="margin:0 0 2cqw">PV撮影用・相手の顔の向き</button><button class="sub" data-do="mix" style="margin:0 0 3cqw">音量調整</button><div class="tune"><button data-do="minus">−</button><strong id="value"></strong><button data-do="plus">＋</button></div><input id="speed" type="range" min="50" max="300" step="1" aria-label="BPM"><p id="info"></p><label class="debug"><input type="checkbox" id="manual">通常ステージでこのBPMを使う</label><label class="debug unlockTest">デバッグ用の解放<select id="debugUntil"><option value="0">通常の進行</option>'+[1,2,3,4,5,ENDLESS].map(n=>'<option value="'+n+'">'+levelName(n)+'まで</option>').join('')+'</select></label><div class="mix"><label>相手のビンタ速度<input id="hitNum" type="number" min="25" max="250" aria-label="相手のビンタ速度">%</label><input type="range" id="hitRate" min="25" max="250" aria-label="ビンタ速度を調整"><div class="mixTest"><button type="button">↑</button><button type="button">→</button><button type="button">↓</button><button type="button">←</button></div><p>矢印で試す（標準 100%）</p></div><button class="sub" data-do="reset">100 BPM に戻す</button><button class="sub" data-do="sample">笛の音源を選ぶ</button><input hidden type="file" id="file" accept="audio/*,.mp3,.wav"><p id="sampleName"></p><button class="sub" data-do="preview">ピッピッピーを試聴</button><button class="primary" data-do="close">決定</button></div>')
  const num=$('#hitNum'),rate=$('#hitRate')
  num.value=rate.value=hitSpeed
  function setHitSpeed(v){
@@ -1645,10 +1659,10 @@ if(cpu!==pick)rim(attack?'win':'lose')
 scene(handCall,hand(cpu,false,0,true)+hand(pick,true,0,true)+(cpu===pick?'':'<b class="verdict">'+(attack?'勝ち':'負け')+'</b>'));long(cpu===pick?'tie':'direct');break
 case 'direct':
  feintDue=false;feintMode=earlyLook=-1;pick=-1
- if(attack)look=random(4);else offset=guardOffset()
+ if(attack)look=pvFace()>=0?pvFace():random(4);else offset=guardOffset()
  scene('あっちむいて',bar()+(attack?hand(3,true):hand(4))+keys(false,-1,attack?'point':'face'))
  rhythm('pair',next('reveal'))
- if(attack&&feintRate(currentLevel,Math.round(60000/beat)))later(beat*1.6,()=>{
+ if(attack&&pvFace()<0&&feintRate(currentLevel,Math.round(60000/beat)))later(beat*1.6,()=>{
   if(phase==='direct'){feintDue=true;checkFeint()}
  })
  break
@@ -1656,7 +1670,7 @@ case 'reveal':if(pick<0){reason='正面は選択肢にない';scene('ほい!!',a
 target=pick
 if(currentLevel===1){
  const other=(target+1+random(3))%4
- if(attack)look=stageOneTurn===1?target:other
+ if(attack)look=pvFace()>=0?pvFace():(stageOneTurn===1?target:other)
  else offset=(other-target+4)%4
 }
 dirRun.commit(target)
@@ -1791,6 +1805,7 @@ case 'prev':home(-1);break
 case 'next':home(1);break
 case 'cup':records();break
 
+case 'pvFace':if(debugMode)pvMenu(true);break
 case 'pv':if(debugMode)pvMenu();break
 case 'tempo':settings();break
 case 'mix':mixer();break
@@ -1845,6 +1860,7 @@ startupNotice()
 }
 startHoi()
 </script></html>
+
 
 
 
