@@ -913,8 +913,7 @@ function surveyPrompt(){
  stop();pointer=null
  overlay('<div class="surveyPrompt" role="dialog" aria-modal="true" aria-labelledby="surveyTitle"><h3 id="surveyTitle">ステージ4の解放</h3><p>ステージ4の解放には<br>アンケートへのご協力が必要です</p><button class="primary" data-do="answer">答える</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
 }
-// Keep the trial unlock until both public URLs from the form owner are ready.
-const surveyConfig={prefill:'',endpoint:''}
+const surveyConfig={prefill:'https://docs.google.com/forms/d/e/1FAIpQLSfg9pcQJlDXawS-48OyMNLzuI3iYjCMNF6cEy2rQkHI93BuEA/viewform?usp=pp_url&entry.971574824=HOI_TICKET',endpoint:'https://script.google.com/macros/s/AKfycbyaL7JpXTKLgasx2ulseQMmb2eeaXpGmsbUfwukPhvx_pKcMuVLdRib9I_JJ4Uj1V5S/exec'}
 function unlockSurvey(){
  if(!needsSurvey(4))return
  if(debugUntil)debugUntil=4
@@ -929,7 +928,6 @@ let surveyTicket=''
 function beginSurvey(){
  if(!needsSurvey(4))return
  const {prefill,endpoint}=surveyConfig
- if(!prefill&&!endpoint)return unlockSurvey()
  if(!prefill.includes('HOI_TICKET')||!endpoint.endsWith('/exec')){
   $('#surveyTitle').nextElementSibling.textContent='アンケートの接続設定が未完了です'
   return
@@ -941,8 +939,18 @@ function beginSurvey(){
  }
  stop()
  overlay('<div class="surveyPrompt" role="dialog" aria-modal="true"><h3>アンケート</h3><p>自動入力された確認コードは変更せず、送信後にこの画面へ戻ってください。<br>どの回答でも解放されます。</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" target="_blank" rel="noopener noreferrer">フォームを開く</a><p id="surveyStatus" role="status"></p><button class="primary" data-do="verifyAnswer">回答を確認する</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
- $('#openForm').href=prefill.replace('HOI_TICKET',surveyTicket)
+ const link=$('#openForm')
+ link.href=prefill.replace('HOI_TICKET',surveyTicket)
+ link.onclick=()=>{link.dataset.pending='1'}
 }
+function checkSurveyReturn(){
+ const link=$('#openForm'),button=$('[data-do="verifyAnswer"]')
+ if(document.hidden||!link?.dataset.pending||!button)return
+ delete link.dataset.pending
+ setTimeout(()=>{if(button.isConnected&&!button.disabled)verifyAnswer(button)},1200)
+}
+window.addEventListener('focus',checkSurveyReturn)
+document.addEventListener('visibilitychange',checkSurveyReturn)
 async function verifyAnswer(button){
  const status=$('#surveyStatus')
  if(!status||button.disabled||!surveyTicket)return
@@ -1766,6 +1774,7 @@ startupNotice()
 
 
 </script></html>
+
 
 
 
