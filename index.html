@@ -1116,11 +1116,13 @@ const bassLine=[38,45,38,41,34,41,36,43,38,45,41,48,43,38,33,40]
 const melody=[62,0,65,69,0,67,65,0,62,0,60,62,64,0,55,0,
               57,0,62,65,0,69,72,0,70,0,69,65,64,0,61,0]
 const tracks={bgm:'BGM',effects:'効果音',whistle:'笛',slap:'ビンタ',button:'ボタン'}
-const defaults={bgm:120,effects:100,whistle:16,slap:18,button:8},levels={},buses={}
+const defaults={bgm:120,effects:100,whistle:12,slap:18,button:8},levels={},buses={}
 for(const key of Object.keys(tracks)){
  levels[key]=defaults[key]
  try{
   const n=JSON.parse(localStorage[savePrefix+'hoiMix']||'{}')[key]
+  // Public volume changes also saved the previous whistle defaults.
+  if(key==='whistle'&&!debugMode&&(n===16||n===18))continue
   if(Number.isInteger(n)&&n>=0&&n<=200)levels[key]=n
  }catch{}
 }
@@ -1131,7 +1133,13 @@ function mixOutput(key){
  if(!buses[key]){
   const bus=ac.createGain()
   bus.gain.value=channelGain(key)
-  bus.connect(key==="bgm"||key==="effects"?master:mixOutput("effects"));buses[key]=bus
+  const output=key==="bgm"||key==="effects"?master:mixOutput("effects")
+  if(key==='whistle'&&ac.createBiquadFilter){
+   const eq=ac.createBiquadFilter()
+   eq.type='peaking';eq.frequency.value=3000;eq.Q.value=3.5;eq.gain.value=-1.5
+   bus.connect(eq);eq.connect(output)
+  }else bus.connect(output)
+  buses[key]=bus
  }
  return buses[key]
 }
@@ -1254,7 +1262,7 @@ try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.
 master.gain.value=muted?0:.66;if(ac.state!=='running')ac.resume();initSample();background()}catch{}}
 function sound(long=false,hit=false){
 if(!master||muted)return
-if(!hit)return playWhistle((long?1.1:.15)*beat/600)
+if(!hit)return playWhistle((long?1.1:.15)*beat/600,0,long)
 navigator.vibrate?.(35)
 const start=ac.currentTime
 function strike(buffer){
@@ -1305,7 +1313,7 @@ async function loadSample(data,name){
   sampleName=name;labelSample(name)
  }catch{if(token===generation)labelSample('読込失敗・'+sampleName+'を使用中')}
 }
-function renderWhistle(seconds){
+function renderWhistle(seconds,long=false){
  const rate=ac.sampleRate,n=Math.round(rate*seconds),buf=ac.createBuffer(1,n,rate),out=buf.getChannelData(0)
  if(sample){
   // Crossfade overlapping fragments of the steady tone without changing pitch.
@@ -1327,14 +1335,23 @@ function renderWhistle(seconds){
    last=noise
   }
  }
+ // Keep the cue intact, then ease down by 5 dB before the final fade.
+ if(long){
+  const halfway=Math.floor(n/2),span=Math.max(1,n-Math.min(rate*.04,n*.23)-halfway)
+  for(let i=halfway;i<n;i++){
+   const u=Math.min(1,(i-halfway)/span)
+   out[i]*=10**(-5*u*u*(3-2*u)/20)
+  }
+ }
  for(let i=0;i<n;i++)out[i]*=Math.min(1,i/(rate*.004),(n-i)/Math.min(rate*.04,n*.23))
  return buf
 }
 let toneSample,tonesByLength=new Map()
-function playWhistle(d,when=0){
+function playWhistle(d,when=0,long=false){
  if(toneSample!==sample||tonesByLength.size>32){toneSample=sample;tonesByLength.clear()}
- if(!tonesByLength.has(d))tonesByLength.set(d,renderWhistle(d))
- let source=ac.createBufferSource();source.buffer=tonesByLength.get(d);source.connect(mixOutput("whistle"))
+ const key=long?-d:d
+ if(!tonesByLength.has(key))tonesByLength.set(key,renderWhistle(d,long))
+ let source=ac.createBufferSource();source.buffer=tonesByLength.get(key);source.connect(mixOutput("whistle"))
  voices.add(source);source.onended=()=>voices.delete(source);source.start(when)
 }
 function silence(){
@@ -1473,7 +1490,7 @@ function queueCue(r,at,long=false){
  r.cues.add(key)
  const when=r.audioOrigin+at/1000
  if(master&&!muted&&when>=ac.currentTime-.025)
-  playWhistle((long?1.1:.15)*beat/600,Math.max(ac.currentTime,when))
+  playWhistle((long?1.1:.15)*beat/600,Math.max(ac.currentTime,when),long)
 }
 function queueBar(r,at,long){
  queueCue(r,at);queueCue(r,at+beat)
