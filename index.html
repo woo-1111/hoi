@@ -79,6 +79,7 @@ h3{font-size:7cqw;margin:0 0 4cqw;-webkit-text-stroke:.2cqw}
 .mix .audioToggle{display:flex;align-items:center;justify-content:space-between;width:100%;padding:3cqw 0;margin:0;font-size:4.5cqw;border-bottom:2px dashed #ddd;cursor:pointer}
 .audioToggle input{appearance:none;-webkit-appearance:none;margin:0;background:white;color:var(--k);width:6cqw;height:6cqw;border:2px solid;border-radius:.75cqw;display:grid;place-items:center;cursor:pointer}
 .audioToggle input:checked::before{content:"";width:54%;height:28%;border-left:.75cqw solid;border-bottom:.75cqw solid;transform:translateY(-12%) rotate(-45deg)}
+.rules .speakerNote{font-size:3.75cqw;line-height:1.7;letter-spacing:0}
 .rules .soundLine{display:flex;align-items:center;justify-content:center;gap:1.4cqw;white-space:nowrap}
 .speakerMark{display:inline-grid;place-items:center;border:2px solid;background:white}
 .practiceHelp svg{display:inline-block;width:5.4cqw;vertical-align:-.12em;margin:0 1.4cqw}
@@ -1024,7 +1025,7 @@ let recommended=false
 function recommendSound(){
  if(recommended)return
  try{if(localStorage[savePrefix+'hoiSoundNoticeV2']==='1')return}catch{}
- overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="soundTitle"><h3 id="soundTitle">音あり推奨</h3><p class="soundLine">音量調節は<span class="speakerMark" role="img" aria-label="スピーカーボタン">'+icon('sound')+'</span>でできます</p><button class="primary" data-do="close">とじる</button></div>')
+ overlay('<div class="rules" role="dialog" aria-modal="true" aria-labelledby="soundTitle"><h3 id="soundTitle">音あり推奨</h3><p class="soundLine">音量調節は<span class="speakerMark" role="img" aria-label="スピーカーボタン">'+icon('sound')+'</span>でできます</p><p class="speakerNote">スマホのスピーカーを使用する場合<br>BGMが聞こえにくい場合があります</p><button class="primary" data-do="close">とじる</button></div>')
  recommended=true
  try{localStorage[savePrefix+'hoiSoundNoticeV2']='1'}catch{}
 }
