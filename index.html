@@ -979,7 +979,7 @@ function beginSurvey(){
  overlay('<div class="surveyPrompt" role="dialog" aria-modal="true"><h3>アンケート</h3><p>アンケート送信後に<br>この画面に戻ってきてください</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" target="_blank" rel="noopener noreferrer">回答する</a><p id="surveyStatus" role="status"></p><button class="primary" data-do="verifyAnswer">回答を確認する</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
  const link=$('#openForm')
  link.href=prefill.replace('HOI_TICKET',surveyTicket)
- link.onclick=()=>{link.dataset.pending='1'}
+ link.onclick=()=>{link.dataset.pending='1';leaveAudio()}
 }
 function checkSurveyReturn(){
  const link=$('#openForm'),button=$('[data-do="verifyAnswer"]')
@@ -1168,7 +1168,7 @@ function musicBeats(count,t){
  }
 }
 function background(){
- if(!master||!music||muted||paused||!ac.createOscillator||musicTimer!==null)return
+ if(audioAway||document.hidden||!master||!music||muted||paused||!ac.createOscillator||musicTimer!==null)return
  if(!['levels','free','end','lobby'].includes(phase))return
  const now=ac.currentTime
  if(nextMusic<now)nextMusic=now
@@ -1217,7 +1217,38 @@ const activeEffects=new Set()
 function buttonSound(){
  if(!muted&&master)playEffect(buttonBuffer,'button')
 }
+// Stop the menu sequencer before a WebView can throttle its timers.
+let audioAway=!!document.hidden,audioTabs=null,audioOwner=false
+try{
+ audioTabs=new BroadcastChannel('hoi-active-audio')
+ audioTabs.onmessage=()=>{if(!document.hasFocus()||document.hidden)leaveAudio()}
+}catch{}
+function claimAudio(){
+ if(audioOwner||!audioTabs)return
+ audioOwner=true
+ audioTabs.postMessage('active')
+}
+function leaveAudio(){
+ audioAway=true;audioOwner=false
+ if(master)master.gain.value=0
+ // Online rounds keep their shared clock running behind the muted master.
+ if(phase==='duel')return
+ const step=stepMusic
+ resetMusic();stepMusic=step
+}
+function returnAudio(){
+ if(!audioAway||document.hidden)return
+ audioAway=false
+ if(!master||paused)return
+ claimAudio()
+ master.gain.value=muted?0:.66
+ if(ac.state!=='running')ac.resume().catch(()=>{})
+ background()
+}
 function audio(){
+ if(document.hidden)return
+ audioAway=false
+ claimAudio()
 try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.connect(ac.destination);prepareClick()}
 master.gain.value=muted?0:.66;if(ac.state!=='running')ac.resume();initSample();background()}catch{}}
 function sound(long=false,hit=false){
@@ -1513,7 +1544,16 @@ stage.getAnimations({subtree:true}).forEach(a=>a.pause())
 const skip='<button class="sub" data-do="levels">ステージ選択</button>'
 overlay('<h3>ポーズ</h3><button class="primary" data-do="resume">つづける</button>'+skip+'<button class="primary" data-do="home">ホームに戻る</button>')}
 function resume(){paused=false;background();$('#sheet').remove();jobs.forEach(arm);endTime=Math.max(0,...jobs.filter(j=>j.hitDir===undefined).map(j=>j.at));stage.getAnimations({subtree:true}).forEach(a=>a.play())}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){leaveAudio();pause()}
+ else if(document.hasFocus())returnAudio()
+})
+window.addEventListener('pagehide',leaveAudio)
+window.addEventListener('pageshow',()=>{if(document.hasFocus())returnAudio()})
+window.addEventListener('blur',()=>{
+ if(['home','levels','end','lobby'].includes(phase))leaveAudio()
+})
+window.addEventListener('focus',returnAudio)
 const btn=(id,label,cl='')=>`<button class="${cl}" data-do="${id}" aria-label="${label}">${icon(id)}</button>`
 function rim(state=''){
  if(document.body)document.body.dataset.rps=state
