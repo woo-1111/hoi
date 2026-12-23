@@ -1079,17 +1079,21 @@ for(const key of Object.keys(tracks)){
   if(Number.isInteger(n)&&n>=0&&n<=200)levels[key]=n
  }catch{}
 }
+let whistleMuted=false
+function channelGain(key){
+ return key==='whistle'&&whistleMuted?0:levels[key]/100
+}
 function mixOutput(key){
  if(!buses[key]){
   const bus=ac.createGain()
-  bus.gain.value=levels[key]/100
+  bus.gain.value=channelGain(key)
   bus.connect(key==="bgm"||key==="effects"?master:mixOutput("effects"));buses[key]=bus
  }
  return buses[key]
 }
 function setVolume(key,n){
  levels[key]=Math.max(0,Math.min(200,Math.round(n)))
- if(buses[key])buses[key].gain.setTargetAtTime(levels[key]/100,ac.currentTime,.012)
+ if(buses[key])buses[key].gain.setTargetAtTime(channelGain(key),ac.currentTime,.012)
  try{localStorage[savePrefix+'hoiMix']=JSON.stringify(levels)}catch{}
 }
 // Keep one voice per note. Add upper partials without changing the gain controls.
@@ -1131,7 +1135,7 @@ function soundSettings(){
  $('#sheet')?.remove()
  const toggle=(id,label,off)=>'<label class="row audioToggle">'+label+'<input type="checkbox" id="'+id+'" '+(off?'checked':'')+'></label>'
  overlay('<div class="settings mix" role="dialog" aria-label="音量調節"><h3>音量調節</h3>'+
-  toggle('music','BGMミュート',!music)+toggle('allMute','全ミュート',muted)+
+  toggle('music','BGMミュート',!music)+toggle('whistleMute','笛ミュート',whistleMuted)+toggle('allMute','全ミュート',muted)+
   '<label>BGM音量<input type="number" id="num-bgm" aria-label="BGMの音量" inputmode="numeric" min="0" max="200" value="'+levels.bgm+'">%</label>'+
   '<input type="range" id="vol-bgm" aria-label="BGMの調整" min="0" max="200" value="'+levels.bgm+'">'+
   '<label>効果音音量<input type="number" id="num-effects" aria-label="効果音の音量" inputmode="numeric" min="0" max="200" value="'+levels.effects+'">%</label>'+
@@ -1142,6 +1146,11 @@ function soundSettings(){
   music=!e.target.checked;resetMusic()
   try{localStorage[savePrefix+'hoiMusic']=music?'1':'0'}catch{}
   topbar();buttonSound()
+ }
+ $('#whistleMute').onchange=e=>{
+  whistleMuted=e.target.checked
+  if(buses.whistle)buses.whistle.gain.setTargetAtTime(channelGain('whistle'),ac.currentTime,.005)
+  buttonSound()
  }
  $('#allMute').onchange=e=>{
   muted=e.target.checked;resetMusic();audio();save();topbar();if(!muted)buttonSound()
