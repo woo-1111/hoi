@@ -942,13 +942,23 @@ function surveyPrompt(){
  overlay('<div class="surveyPrompt" role="dialog" aria-modal="true" aria-labelledby="surveyTitle"><h3 id="surveyTitle">ステージ4の解放</h3><p>ステージ4の解放には<br>アンケートへのご協力が必要です</p><button class="primary" data-do="answer">答える</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
 }
 const surveyConfig={prefill:'https://docs.google.com/forms/d/e/1FAIpQLSfg9pcQJlDXawS-48OyMNLzuI3iYjCMNF6cEy2rQkHI93BuEA/viewform?usp=pp_url&entry.971574824=HOI_TICKET',endpoint:'https://script.google.com/macros/s/AKfycbyaL7JpXTKLgasx2ulseQMmb2eeaXpGmsbUfwukPhvx_pKcMuVLdRib9I_JJ4Uj1V5S/exec'}
-function unlockSurvey(){
+let pendingThanks=false
+function unlockSurvey(automatic=false){
  if(!needsSurvey(4))return
  if(debugUntil)debugUntil=4
  else{
   surveyAccepted=true
   try{localStorage[savePrefix+'hoiSurveyAccepted']='1';localStorage.removeItem(savePrefix+'hoiSurveyTicket')}catch{}
  }
+ pendingThanks=true
+ if(automatic&&!$('#surveyTitle')&&!$('#surveyStatus')&&!['home','levels'].includes(phase))return
+ if(!automatic||$('#surveyTitle')||$('#surveyStatus'))$('#sheet')?.remove()
+ showSurveyThanks()
+}
+function showSurveyThanks(){
+ if(!pendingThanks||$('#sheet'))return
+ pendingThanks=false
+ if(phase==='levels')levelMenu()
  stop()
  overlay('<div class="surveyPrompt thanks" role="dialog" aria-modal="true" aria-labelledby="thanksTitle"><h3 id="thanksTitle">ご協力ありがとうございます</h3><p>ステージ4が解放されました</p><button class="primary" data-do="level" data-index="4">ステージ4へ</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
 }
@@ -983,17 +993,48 @@ async function verifyAnswer(button){
  const status=$('#surveyStatus')
  if(!status||button.disabled||!surveyTicket)return
  button.disabled=true;status.textContent='確認中…'
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000)
  try{
-  const res=await fetch(surveyConfig.endpoint+'?ticket='+surveyTicket,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctrl.signal})
-  if(!res.ok)throw Error()
-  const data=await res.json()
+  const confirmed=await checkTicket(surveyTicket)
   if(!button.isConnected)return
-  if(data.confirmed===true)return unlockSurvey()
+  if(confirmed)return unlockSurvey()
   status.innerHTML='まだ回答を確認できていません<br>少し待って再確認してください'
  }catch{status.textContent='通信に失敗しました。もう一度お試しください。'}
- finally{clearTimeout(timer);button.disabled=false}
+ finally{button.disabled=false}
 }
+async function checkTicket(ticket){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000)
+ try{
+  const res=await fetch(surveyConfig.endpoint+'?ticket='+ticket,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctrl.signal})
+  if(!res.ok)throw Error()
+  const data=await res.json()
+  return data.confirmed===true
+ }finally{clearTimeout(timer)}
+}
+async function resumeSurvey(){
+ if(debugUntil||!needsSurvey(4))return
+ try{
+  const key=savePrefix+'hoiSurveyTicket'
+  const ticket=localStorage[key]
+  if(!/^[a-f0-9]{32}$/.test(ticket))return
+  surveyTicket=ticket
+  // A newly submitted form may still be waiting for its trigger.
+  for(const delay of [0,3000,6000]){
+   if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
+   if(!needsSurvey(4)||localStorage[key]!==ticket||debugUntil)return
+   try{
+    if(await checkTicket(ticket)){
+     if(localStorage[key]===ticket&&!debugUntil)unlockSurvey(true)
+     return
+    }
+   }catch{} // Keep manual verification available when offline.
+  }
+ }catch{} // Storage is unavailable in some embedded browsers.
+}
+window.addEventListener('storage',e=>{
+ if(e.key===savePrefix+'hoiSurveyAccepted'&&e.newValue==='1'&&!debugUntil&&needsSurvey(4)){
+  unlockSurvey(true)
+ }
+})
 function clearLevel(n){
  if(debugUntil){if(n<=5)testWins.add(n);return}
  if(n!==cleared+1||n>5)return
@@ -1035,6 +1076,7 @@ function showRules(){
  try{localStorage[savePrefix+'hoiRulesSeen']='1'}catch{}
 }
 function levelMenu(){
+ if(pendingThanks)queueMicrotask(showSurveyThanks)
  stop();pointer=null;phase='levels';beat=60000/bpm;topbar()
  const lock=svg('0 0 48 48',path('M13 22V15A11 11 0 0 1 35 15V22','none',K,3)+path('M7 20H41V43H7Z','white',K,3)+circle(24,29,3.8)+path('M24 30V36','none',K,3))
  const star=svg('0 0 24 24',path('M12 2L15 9L22 9.5L16.5 14.5L18 22L12 18L6 22L7.5 14.5L2 9.5L9 9Z','#ffda36',K,1.8))
@@ -1490,6 +1532,7 @@ function topbar(){
  header.innerHTML='<span style="font-size:4.4cqw">'+(currentLevel===FREE?'':score+'勝中'+(currentLevel===ENDLESS?'　'+Math.round(60000/beat)+' BPM':''))+'</span>'+btn('pause','一時停止')
 }
 function home(dir=0){
+ if(pendingThanks)queueMicrotask(showSurveyThanks)
 stop();pointer=null;beat=60000/bpm;phase='home';resetMusic();topbar();page=(page+dir+games.length)%games.length
 const g=games[page]
 stage.innerHTML=`<h1>ゲーム選択</h1><button id="card" style="--shift:${dir*10}%" class="${g?'':'soon'}" data-do="${g?'game':'next'}" aria-label="${g?.title||'準備中・次へ'}">${g?g.art()+'<span class="play">'+icon('play')+'Play</span>':'<span><b>？</b></span>'}</button>`+btn('prev','前のゲーム','nav prev')+btn('next','次のゲーム','nav next')+'<div class="dots">'+games.map((_,i)=>'<i class="'+(i===page?'on':'')+'"></i>').join('')+'</div>'}
@@ -1828,6 +1871,7 @@ case 'close':{
  const fromRules=!!$('#rulesTitle')
  silence();$('#sheet').remove();topbar()
  if(fromRules)recommendSound()
+ if(phase==='home'||phase==='levels')showSurveyThanks()
  break
 }
 case 'home':home();break
@@ -1847,12 +1891,9 @@ function storageNotice(){
  try{localStorage[savePrefix+'hoiStorageNotice']='1'}catch{}
 }
 function startupNotice(){
- const ua=navigator.userAgent
- const embedded=/Line\/|Instagram|FBAN|FBAV|FB_IAB|MessengerForiOS|TikTok|BytedanceWebview|Twitter(?:Android| for iPhone)|; wv\)/i.test(ua)||
-  (/iPhone|iPad|iPod/.test(ua)&&/AppleWebKit/.test(ua)&&!/Safari|CriOS|FxiOS|EdgiOS/.test(ua)&&!navigator.standalone)
- if(!embedded)return storageNotice()
+ if(!/\bLine\/\d/i.test(navigator.userAgent))return storageNotice()
  overlay('<div class="notice" role="dialog" aria-modal="true"><h3>ブラウザで開いてください</h3><p>アプリ内ではスワイプすると<br>画面がずれる場合があります<br>その場合はSafariやChromeなどの<br>ブラウザアプリで開いてください</p><button class="primary" id="copyUrl">URLをコピー</button><button class="sub" id="continueHere">このまま遊ぶ</button></div>')
- $('#continueHere').onclick=()=>{$('#sheet')?.remove();storageNotice()}
+ $('#continueHere').onclick=()=>{$('#sheet')?.remove();storageNotice();showSurveyThanks()}
  $('#copyUrl').onclick=async e=>{
   const b=e.currentTarget
   try{await navigator.clipboard.writeText(gameLink);b.textContent='コピーしました'}
@@ -1861,6 +1902,7 @@ function startupNotice(){
 }
 home()
 startupNotice()
+resumeSurvey()
 
 
 }
