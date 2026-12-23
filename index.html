@@ -1116,7 +1116,7 @@ const bassLine=[38,45,38,41,34,41,36,43,38,45,41,48,43,38,33,40]
 const melody=[62,0,65,69,0,67,65,0,62,0,60,62,64,0,55,0,
               57,0,62,65,0,69,72,0,70,0,69,65,64,0,61,0]
 const tracks={bgm:'BGM',effects:'効果音',whistle:'笛',slap:'ビンタ',button:'ボタン'}
-const defaults={bgm:120,effects:100,whistle:18,slap:18,button:8},levels={},buses={}
+const defaults={bgm:120,effects:100,whistle:16,slap:18,button:8},levels={},buses={}
 for(const key of Object.keys(tracks)){
  levels[key]=defaults[key]
  try{
@@ -1156,6 +1156,7 @@ function musicBeats(count,t){
   o.frequency.value=440*2**((key-69)/12)
   g.gain.setValueAtTime(.0001,time)
   g.gain.exponentialRampToValueAtTime(volume,time+.012)
+  g.gain.exponentialRampToValueAtTime(volume*.055,time+.012+(length-.012)*.55)
   g.gain.exponentialRampToValueAtTime(.0001,time+length)
   o.connect(g);g.connect(mixOutput("bgm"));notes.add(o)
   o.onended=()=>{notes.delete(o);g.disconnect()}
