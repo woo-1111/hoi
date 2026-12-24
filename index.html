@@ -939,9 +939,9 @@ try{surveyAccepted=localStorage[savePrefix+'hoiSurveyAccepted']==='1'}catch{}
 function needsSurvey(n){return n===4&&debugUntil<4&&isCleared(3)&&!isCleared(4)&&!surveyAccepted}
 function surveyPrompt(){
  stop();pointer=null
- overlay('<div class="surveyPrompt" role="dialog" aria-modal="true" aria-labelledby="surveyTitle"><h3 id="surveyTitle">ステージ4の解放</h3><p>ステージ4の解放には<br>アンケートへのご協力が必要です</p><button class="primary" data-do="answer">答える</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
+ overlay('<div class="surveyPrompt" role="dialog" aria-modal="true" aria-labelledby="surveyTitle"><h3 id="surveyTitle">ステージ4の解放</h3><p>ステージ4の解放には<br>アンケートへのご協力が必要です</p><p>送信後は回答完了画面のリンクから<br>ゲームに戻ってください</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" href="https://docs.google.com/forms/d/e/1FAIpQLSfg9pcQJlDXawS-48OyMNLzuI3iYjCMNF6cEy2rQkHI93BuEA/viewform" target="_self" rel="noreferrer">回答する</a><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
+ $('#openForm').onclick=()=>leaveAudio()
 }
-const surveyConfig={prefill:'https://docs.google.com/forms/d/e/1FAIpQLSfg9pcQJlDXawS-48OyMNLzuI3iYjCMNF6cEy2rQkHI93BuEA/viewform?usp=pp_url&entry.971574824=HOI_TICKET',endpoint:'https://script.google.com/macros/s/AKfycbyaL7JpXTKLgasx2ulseQMmb2eeaXpGmsbUfwukPhvx_pKcMuVLdRib9I_JJ4Uj1V5S/exec'}
 let pendingThanks=false
 function rememberSurvey(){
  surveyAccepted=true
@@ -960,15 +960,6 @@ function acceptSurveyLink(){
  url.searchParams.delete('survey')
  try{history.replaceState(history.state,'',url.href)}catch{}
 }
-function unlockSurvey(automatic=false){
- if(!needsSurvey(4))return
- if(debugUntil)debugUntil=4
- else rememberSurvey()
- pendingThanks=true
- if(automatic&&!$('#surveyTitle')&&!$('#surveyStatus')&&!['home','levels'].includes(phase))return
- if(!automatic||$('#surveyTitle')||$('#surveyStatus'))$('#sheet')?.remove()
- showSurveyThanks()
-}
 function showSurveyThanks(){
  if(!pendingThanks||$('#sheet'))return
  pendingThanks=false
@@ -976,80 +967,19 @@ function showSurveyThanks(){
  stop()
  overlay('<div class="surveyPrompt thanks" role="dialog" aria-modal="true" aria-labelledby="thanksTitle"><h3 id="thanksTitle">ご協力ありがとうございます</h3><p>ステージ4が解放されました</p><button class="primary" data-do="level" data-index="4">ステージ4へ</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
 }
-let surveyTicket=''
-function beginSurvey(){
- if(!needsSurvey(4))return
- const {prefill,endpoint}=surveyConfig
- if(!prefill.includes('HOI_TICKET')||!endpoint.endsWith('/exec')){
-  $('#surveyTitle').nextElementSibling.textContent='アンケートの接続設定が未完了です'
-  return
- }
- try{surveyTicket=localStorage[savePrefix+'hoiSurveyTicket']||surveyTicket}catch{}
- if(!/^[a-f0-9]{32}$/.test(surveyTicket)){
-  surveyTicket=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
-  try{localStorage[savePrefix+'hoiSurveyTicket']=surveyTicket}catch{}
- }
- stop()
- overlay('<div class="surveyPrompt" role="dialog" aria-modal="true"><h3>アンケート</h3><p>アンケート送信後に<br>この画面に戻ってきてください</p><a class="sub" style="display:grid;place-items:center;text-decoration:none;color:inherit" id="openForm" target="_blank" rel="noopener noreferrer">回答する</a><p id="surveyStatus" role="status"></p><button class="primary" data-do="verifyAnswer">回答を確認する</button><button class="sub" data-do="levels">ステージ選択に戻る</button></div>')
- const link=$('#openForm')
- link.href=prefill.replace('HOI_TICKET',surveyTicket)
- link.onclick=()=>{link.dataset.pending='1';leaveAudio()}
-}
-function checkSurveyReturn(){
- const link=$('#openForm'),button=$('[data-do="verifyAnswer"]')
- if(document.hidden||!link?.dataset.pending||!button)return
- delete link.dataset.pending
- setTimeout(()=>{if(button.isConnected&&!button.disabled)verifyAnswer(button)},1200)
-}
-window.addEventListener('focus',checkSurveyReturn)
-document.addEventListener('visibilitychange',checkSurveyReturn)
-async function verifyAnswer(button){
- const status=$('#surveyStatus')
- if(!status||button.disabled||!surveyTicket)return
- button.disabled=true;status.textContent='確認中…'
- try{
-  const confirmed=await checkTicket(surveyTicket)
-  if(!button.isConnected)return
-  if(confirmed)return unlockSurvey()
-  status.innerHTML='まだ回答を確認できていません<br>少し待って再確認してください'
- }catch{status.textContent='通信に失敗しました。もう一度お試しください。'}
- finally{button.disabled=false}
-}
-async function checkTicket(ticket){
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000)
- try{
-  const res=await fetch(surveyConfig.endpoint+'?ticket='+ticket,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctrl.signal})
-  if(!res.ok)throw Error()
-  const data=await res.json()
-  return data.confirmed===true
- }finally{clearTimeout(timer)}
-}
-async function resumeSurvey(){
- if(debugUntil||!needsSurvey(4))return
- try{
-  const key=savePrefix+'hoiSurveyTicket'
-  const ticket=localStorage[key]
-  if(!/^[a-f0-9]{32}$/.test(ticket))return
-  surveyTicket=ticket
-  // A newly submitted form may still be waiting for its trigger.
-  for(const delay of [0,3000,6000]){
-   if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
-   if(!needsSurvey(4)||localStorage[key]!==ticket||debugUntil)return
-   try{
-    if(await checkTicket(ticket)){
-     if(localStorage[key]===ticket&&!debugUntil)unlockSurvey(true)
-     return
-    }
-   }catch{} // Keep manual verification available when offline.
-  }
- }catch{} // Storage is unavailable in some embedded browsers.
+function syncSurvey(){
+ if(debugMode||surveyAccepted)return
+ try{if(localStorage[savePrefix+'hoiSurveyAccepted']!=='1')return}catch{return}
+ pendingThanks=needsSurvey(4)
+ surveyAccepted=true
+ if(!pendingThanks)return
+ if($('#surveyTitle'))$('#sheet')?.remove()
+ if(phase==='home'||phase==='levels'||phase==='end')showSurveyThanks()
 }
 window.addEventListener('storage',e=>{
- if(e.key===savePrefix+'hoiSurveyAccepted'&&e.newValue==='1'&&!debugUntil){
-  if(needsSurvey(4))unlockSurvey(true)
-  else surveyAccepted=true
- }
+ if(e.key===savePrefix+'hoiSurveyAccepted'&&e.newValue==='1')syncSurvey()
 })
+window.addEventListener('pageshow',syncSurvey)
 function clearLevel(n){
  if(debugUntil){if(n<=5)testWins.add(n);return}
  if(n!==cleared+1||n>5)return
@@ -1934,8 +1864,6 @@ case 'close':{
 case 'home':home();break
 case 'levels':levelMenu();break
 case 'rules':showRules();break
-case 'answer':beginSurvey();break
-case 'verifyAnswer':verifyAnswer(b);break
 case 'level':launch(Number(b.dataset.index));break
 case 'pause':pause();break
 case 'resume':resume();break
@@ -1959,8 +1887,7 @@ function startupNotice(){
 }
 acceptSurveyLink()
 home()
-startupNotice()
-resumeSurvey()
+if(!pendingThanks)startupNotice()
 
 
 }
