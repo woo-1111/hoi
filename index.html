@@ -943,13 +943,27 @@ function surveyPrompt(){
 }
 const surveyConfig={prefill:'https://docs.google.com/forms/d/e/1FAIpQLSfg9pcQJlDXawS-48OyMNLzuI3iYjCMNF6cEy2rQkHI93BuEA/viewform?usp=pp_url&entry.971574824=HOI_TICKET',endpoint:'https://script.google.com/macros/s/AKfycbyaL7JpXTKLgasx2ulseQMmb2eeaXpGmsbUfwukPhvx_pKcMuVLdRib9I_JJ4Uj1V5S/exec'}
 let pendingThanks=false
+function rememberSurvey(){
+ surveyAccepted=true
+ try{
+  localStorage[savePrefix+'hoiSurveyAccepted']='1'
+  localStorage.removeItem(savePrefix+'hoiSurveyTicket')
+ }catch{} // Keep acceptance for this session if storage is unavailable.
+}
+function acceptSurveyLink(){
+ if(debugMode)return
+ const url=new URL(location.href)
+ if(url.searchParams.get('survey')!=='completed')return
+ // The completion link records participation only. Stage progress is independent.
+ pendingThanks=needsSurvey(4)
+ rememberSurvey()
+ url.searchParams.delete('survey')
+ try{history.replaceState(history.state,'',url.href)}catch{}
+}
 function unlockSurvey(automatic=false){
  if(!needsSurvey(4))return
  if(debugUntil)debugUntil=4
- else{
-  surveyAccepted=true
-  try{localStorage[savePrefix+'hoiSurveyAccepted']='1';localStorage.removeItem(savePrefix+'hoiSurveyTicket')}catch{}
- }
+ else rememberSurvey()
  pendingThanks=true
  if(automatic&&!$('#surveyTitle')&&!$('#surveyStatus')&&!['home','levels'].includes(phase))return
  if(!automatic||$('#surveyTitle')||$('#surveyStatus'))$('#sheet')?.remove()
@@ -1031,8 +1045,9 @@ async function resumeSurvey(){
  }catch{} // Storage is unavailable in some embedded browsers.
 }
 window.addEventListener('storage',e=>{
- if(e.key===savePrefix+'hoiSurveyAccepted'&&e.newValue==='1'&&!debugUntil&&needsSurvey(4)){
-  unlockSurvey(true)
+ if(e.key===savePrefix+'hoiSurveyAccepted'&&e.newValue==='1'&&!debugUntil){
+  if(needsSurvey(4))unlockSurvey(true)
+  else surveyAccepted=true
  }
 })
 function clearLevel(n){
@@ -1942,6 +1957,7 @@ function startupNotice(){
   catch{const field=document.createElement('input');field.readOnly=true;field.value=gameLink;b.replaceWith(field);field.select()}
  }
 }
+acceptSurveyLink()
 home()
 startupNotice()
 resumeSurvey()
