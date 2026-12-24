@@ -1697,7 +1697,7 @@ function playSlap(dir){
  }
  recoverFace(dir)
  const legal=phase==='slap'
- const finished=phase==='loss'||phase==='foulLoss'||phase==='win'||phase==='safe'
+ const finished=phase==='loss'||phase==='foulLoss'||phase==='win'||(phase==='safe'&&currentLevel===ENDLESS)
  if(phase==='loss'&&afterSlapWindow&&finalLook<0)reason='ビンタが遅かった'
  if(legal)finalLook=dir
  else if(!finished&&phase!=='foul'){
